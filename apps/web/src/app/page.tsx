@@ -25,7 +25,16 @@ const jsonLd = {
       logo: `${appUrl}/logo.png`,
       description:
         'A global research visibility platform: researcher identity, scholarly outputs, discovery, collaboration, and the Research Visibility Metric (RVM).',
-      founder: { '@type': 'Person', name: 'Enoch O. Oladunmoye', jobTitle: 'Associate Professor' },
+      founder: {
+        '@type': 'Person',
+        name: 'Enoch O. Oladunmoye',
+        jobTitle: 'Associate Professor',
+        sameAs: [
+          'https://orcid.org/0000-0002-2721-2391',
+          'https://scholar.google.com/citations?user=wUxUt7YAAAAJ',
+          'https://www.linkedin.com/in/tomiwo-oladunmoye-phd-b7b68884/',
+        ],
+      },
       parentOrganization: { '@type': 'Organization', name: 'Psychtrix Initiative Limited' },
     },
     {

@@ -5,7 +5,7 @@ import { ContentPage } from '@/components/content-page';
 export const metadata: Metadata = {
   title: 'About',
   description:
-    'ResearchTrics is a global research visibility and scholarly metadata federation platform, built provenance-first on legitimate scholarly sources.',
+    'ResearchTrics is a global research visibility and scholarly metadata federation platform — a product of Psychtrix Initiative Limited, founded by Associate Professor Enoch O. Oladunmoye.',
   alternates: { canonical: '/about' },
 };
 
@@ -47,6 +47,20 @@ export default function AboutPage() {
         <li>Only legitimate scholarly sources, reviewed for terms before integration.</li>
         <li>Transparency over black boxes — recommendations always explain themselves.</li>
       </ul>
+
+      <h2>The founder</h2>
+      <p>
+        ResearchTrics was founded by <strong>Associate Professor Enoch O. Oladunmoye</strong> — the
+        founder and the dream behind the platform. It grew out of a conviction that no research output
+        should remain invisible for want of the right infrastructure, and that discoverability,
+        provenance, and fair measurement belong to every researcher, everywhere.
+      </p>
+
+      <h2>A Psychtrix Initiative Limited product</h2>
+      <p>
+        ResearchTrics is a product of <strong>Psychtrix Initiative Limited</strong>, which builds
+        research and knowledge infrastructure for the global scholarly community.
+      </p>
 
       <p>
         Explore <Link href="/discover">discovery</Link>, browse{' '}

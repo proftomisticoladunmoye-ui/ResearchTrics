@@ -68,9 +68,18 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-rt-border">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-rt-muted md:flex-row">
-          <p>© {new Date().getFullYear()} ResearchTrics. All rights reserved.</p>
-          <p>Research visibility infrastructure.</p>
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-1 px-4 py-5 text-center text-xs leading-relaxed text-rt-muted">
+          <p>
+            © {new Date().getFullYear()} ResearchTrics. All rights reserved. A product of{' '}
+            <span className="font-medium text-rt-text">Psychtrix Initiative Limited</span>.
+          </p>
+          <p>
+            Founded by{' '}
+            <Link href="/about" className="font-medium text-rt-text hover:text-rt-blue">
+              Assoc. Prof. Enoch O. Oladunmoye
+            </Link>{' '}
+            — the vision behind ResearchTrics.
+          </p>
         </div>
       </div>
     </footer>

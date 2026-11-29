@@ -1794,3 +1794,27 @@ model AssistantUsage {
   @@unique([researcherId, period])
   @@map("assistant_usage")
 }
+
+/// Email subscriber for the retention engine (§41): visitors and users who opt
+/// in to weekly research-visibility updates. Single opt-in; every email carries
+/// a one-click unsubscribe token. Never populated from scraped/discovered data.
+enum SubscriberStatus {
+  active
+  unsubscribed
+}
+
+model Subscriber {
+  id               String           @id @default(uuid())
+  email            String           @unique
+  status           SubscriberStatus @default(active)
+  source           String? // where they opted in: "footer", "register", "about", …
+  unsubscribeToken String           @unique @map("unsubscribe_token")
+  researcherId     String?          @map("researcher_id") // linked when a signed-in user subscribes
+  welcomedAt       DateTime?        @map("welcomed_at") // when the welcome email was sent
+  lastSentAt       DateTime?        @map("last_sent_at") // last newsletter send
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("subscribers")
+}

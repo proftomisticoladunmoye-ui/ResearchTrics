@@ -57,6 +57,7 @@ export * from './rate-limit';
 export * from './circuit-breaker';
 export * from './anti-fraud';
 export * from './notifications';
+export * from './subscriber';
 export * from './email-digest';
 // Re-export the federation toolkit (provider interface, adapters, health).
 export * from '@researchtrics/federation';

@@ -11,6 +11,8 @@ const digest: EngagementDigest = {
   reads: 10,
   downloads: 2,
   recommends: 1,
+  citations: 0,
+  profileViews: 0,
   countries: ['Germany', 'Nigeria'],
   topPublications: [{ title: 'On Engines', slug: 'on-engines-1', count: 9 }],
   opportunities: [],
@@ -70,6 +72,17 @@ describe('engagementDigestTemplate', () => {
     );
     expect(t.subject).toContain('2 new opportunities match');
     expect(t.subject).not.toContain('reader');
+  });
+
+  it('surfaces profile views and new citations', () => {
+    const views = engagementDigestTemplate(
+      { ...digest, reads: 0, downloads: 0, recommends: 1, profileViews: 7, topPublications: [] },
+      'https://x',
+    );
+    expect(views.text).toContain('7 profile views');
+    const cited = engagementDigestTemplate({ ...digest, citations: 3 }, 'https://x');
+    expect(cited.subject).toContain('cited 3 times');
+    expect(cited.text).toContain('3 new citations');
   });
 });
 

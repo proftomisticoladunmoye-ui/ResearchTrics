@@ -151,6 +151,8 @@ export const RATE_LIMITS = {
   'resend-verification': { limit: 5, windowMs: 60 * 60_000 },
   /** Public bulletin comment submissions per IP — moderation is the real gate. */
   'bulletin-comment': { limit: 10, windowMs: 60 * 60_000 },
+  /** Newsletter opt-ins per IP — stops signup-form abuse. */
+  subscribe: { limit: 10, windowMs: 60 * 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

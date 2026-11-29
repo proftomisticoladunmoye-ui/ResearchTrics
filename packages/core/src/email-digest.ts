@@ -18,6 +18,8 @@ export interface EngagementDigest {
   reads: number;
   downloads: number;
   recommends: number;
+  citations: number;
+  profileViews: number;
   countries: string[];
   topPublications: Array<{ title: string; slug: string; count: number }>;
   opportunities: Array<{ title: string; slug: string; type: string }>;
@@ -40,14 +42,21 @@ export async function buildEngagementDigest(
   if (!researcher?.user?.emailVerified) return null; // only verified, registered users
 
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const notifs = await client.notification.findMany({
-    where: { recipientId: researcherId, createdAt: { gte: since } },
-    include: {
-      publication: { select: { title: true, slug: true } },
-      opportunity: { select: { title: true, slug: true, type: true } },
-    },
-  });
-  if (notifs.length === 0) return null;
+  const [notifs, profileViews] = await Promise.all([
+    client.notification.findMany({
+      where: { recipientId: researcherId, createdAt: { gte: since } },
+      include: {
+        publication: { select: { title: true, slug: true } },
+        opportunity: { select: { title: true, slug: true, type: true } },
+      },
+    }),
+    // Profile visits live in analytics, not notifications — count real (non-bot)
+    // views of this researcher's profile in the window.
+    client.analyticsEvent.count({
+      where: { entityType: 'researcher', entityId: researcherId, eventType: 'profile_view', isBot: false, occurredAt: { gte: since } },
+    }),
+  ]);
+  if (notifs.length === 0 && profileViews === 0) return null;
 
   const count = (t: string) => notifs.filter((n) => n.type === t).length;
   const countries = Array.from(
@@ -81,6 +90,8 @@ export async function buildEngagementDigest(
     reads: count('publication_read'),
     downloads: count('publication_download'),
     recommends: count('publication_recommend'),
+    citations: count('citation'),
+    profileViews,
     countries,
     topPublications: [...pubMap.values()].sort((a, b) => b.count - a.count).slice(0, 5),
     opportunities: [...oppMap.values()].slice(0, 5),
@@ -89,27 +100,35 @@ export async function buildEngagementDigest(
 
 export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): Omit<EmailMessage, 'to'> {
   const engagement = d.reads + d.downloads + d.recommends;
+  const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
   const parts: string[] = [];
-  if (d.reads) parts.push(`${d.reads} read${d.reads > 1 ? 's' : ''}`);
-  if (d.downloads) parts.push(`${d.downloads} download${d.downloads > 1 ? 's' : ''}`);
-  if (d.recommends) parts.push(`${d.recommends} recommendation${d.recommends > 1 ? 's' : ''}`);
+  if (d.reads) parts.push(plural(d.reads, 'read'));
+  if (d.downloads) parts.push(plural(d.downloads, 'download'));
+  if (d.recommends) parts.push(plural(d.recommends, 'recommendation'));
+  if (d.profileViews) parts.push(plural(d.profileViews, 'profile view'));
+  if (d.citations) parts.push(plural(d.citations, 'new citation'));
   const summary = parts.join(', ') || `${engagement} interactions`;
   const where = d.countries.length ? ` including from ${d.countries.join(', ')}` : '';
+  const activity = engagement + d.profileViews + d.citations;
 
-  // Subject leads with whichever signal is present. Engagement wins when both
-  // exist; opportunity-only weeks get an opportunity-led subject.
+  // Subject leads with whichever signal is strongest this week.
+  const oppCount = d.opportunities.length;
   const subject =
-    engagement > 0
-      ? `Your research reached ${engagement} ${engagement === 1 ? 'reader' : 'readers'} this week`
-      : `${d.opportunities.length} new ${d.opportunities.length === 1 ? 'opportunity' : 'opportunities'} match your work`;
+    d.citations > 0
+      ? `You were cited ${plural(d.citations, 'time')} this week`
+      : engagement > 0
+        ? `Your research reached ${plural(engagement, 'reader')} this week`
+        : d.profileViews > 0
+          ? `${plural(d.profileViews, 'researcher')} viewed your profile this week`
+          : `${oppCount} new ${oppCount === 1 ? 'opportunity' : 'opportunities'} match your work`;
 
   const oppLabel = (t: string) => t.replace(/_/g, ' ');
   const pubText = d.topPublications.map((p) => `• ${p.title} — ${p.count}`).join('\n');
   const oppText = d.opportunities.map((o) => `• ${o.title} (${oppLabel(o.type)})`).join('\n');
 
   const engagementBlock =
-    engagement > 0
-      ? `In the last ${d.sinceDays} days your work saw ${summary}${where}.\n\n${pubText}\n\n`
+    activity > 0
+      ? `In the last ${d.sinceDays} days your work saw ${summary}${where}.\n\n${pubText ? `${pubText}\n\n` : ''}`
       : '';
   const oppBlock = d.opportunities.length
     ? `New opportunities matched to your interests:\n${oppText}\n\nBrowse all: ${appUrl}/opportunities\n\n`
@@ -126,7 +145,7 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
     .map((o) => `<li>${escapeHtml(o.title)} <span style="color:#888">(${escapeHtml(oppLabel(o.type))})</span></li>`)
     .join('');
   const engagementHtml =
-    engagement > 0
+    activity > 0
       ? `<p>In the last ${d.sinceDays} days your work saw <strong>${escapeHtml(summary)}</strong>${escapeHtml(where)}.</p>` +
         (pubHtml ? `<ul>${pubHtml}</ul>` : '')
       : '';
@@ -151,15 +170,24 @@ export async function sendEngagementDigests(
   client: PrismaClient = prisma,
 ): Promise<{ candidates: number; sent: number }> {
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const recipients = await client.notification.findMany({
-    where: { createdAt: { gte: since } },
-    distinct: ['recipientId'],
-    select: { recipientId: true },
-  });
+  const [notifRecipients, viewedProfiles] = await Promise.all([
+    client.notification.findMany({ where: { createdAt: { gte: since } }, distinct: ['recipientId'], select: { recipientId: true } }),
+    // Researchers whose profile was viewed this week also deserve a digest, even
+    // with no notifications — their id is the analytics entityId.
+    client.analyticsEvent.findMany({
+      where: { entityType: 'researcher', eventType: 'profile_view', isBot: false, occurredAt: { gte: since } },
+      distinct: ['entityId'],
+      select: { entityId: true },
+    }),
+  ]);
+  const recipientIds = new Set<string>([
+    ...notifRecipients.map((r) => r.recipientId),
+    ...viewedProfiles.map((v) => v.entityId),
+  ]);
 
   let sent = 0;
-  for (const r of recipients) {
-    const digest = await buildEngagementDigest(r.recipientId, sinceDays, client);
+  for (const recipientId of recipientIds) {
+    const digest = await buildEngagementDigest(recipientId, sinceDays, client);
     if (!digest) continue;
     try {
       await getEmailProvider().send({ to: digest.email, ...engagementDigestTemplate(digest, appUrl) });
@@ -168,6 +196,6 @@ export async function sendEngagementDigests(
       logger.warn({ err, to: digest.email }, 'Engagement digest send failed');
     }
   }
-  logger.info({ candidates: recipients.length, sent }, 'Engagement digests dispatched');
-  return { candidates: recipients.length, sent };
+  logger.info({ candidates: recipientIds.size, sent }, 'Engagement digests dispatched');
+  return { candidates: recipientIds.size, sent };
 }

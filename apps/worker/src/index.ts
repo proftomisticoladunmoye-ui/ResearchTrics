@@ -13,6 +13,7 @@ import {
   precomputeProfileSummaries,
   refreshCitationCounts,
   sendEngagementDigests,
+  sendWeeklyNewsletter,
   emailProviderFromEnv,
   setEmailProvider,
   type DiscoveryProviderName,
@@ -184,6 +185,23 @@ emailDigestWorker.on('failed', (job, err) =>
   logger.error({ jobId: job?.id, err }, 'Engagement digest job failed'),
 );
 
+// Weekly subscriber newsletter (retention engine, §41): "Research Visibility
+// Weekly" to every opted-in subscriber — the platform's most-read research.
+// Gated on NEWSLETTER_ENABLED; needs a real email transport to deliver.
+const newsletterQueue = new Queue(QUEUES.newsletter, { connection, defaultJobOptions });
+const newsletterWorker = new Worker(
+  QUEUES.newsletter,
+  async (job: Job) => {
+    const result = await sendWeeklyNewsletter();
+    logger.info({ jobId: job.id, ...result }, 'Weekly newsletter sent');
+    return result;
+  },
+  { connection, concurrency: 1 },
+);
+newsletterWorker.on('failed', (job, err) =>
+  logger.error({ jobId: job?.id, err }, 'Weekly newsletter job failed'),
+);
+
 // Opportunity matching notifications (§41): match registered researchers to newly
 // ingested opportunities and notify them (bell + folded into the weekly digest).
 // Always on — it is grounded in the researcher's own interests and idempotent.
@@ -301,6 +319,14 @@ async function bootstrap(): Promise<void> {
     logger.info('Weekly engagement digests scheduled');
   }
 
+  // Weekly subscriber newsletter, when enabled (needs a real email transport).
+  if (process.env.NEWSLETTER_ENABLED === 'true') {
+    await newsletterQueue
+      .add('newsletter', {}, { repeat: { every: 7 * 24 * 60 * 60 * 1000 }, jobId: 'newsletter-weekly' })
+      .catch((err) => logger.warn({ err }, 'Could not schedule newsletter'));
+    logger.info('Weekly subscriber newsletter scheduled');
+  }
+
   // Opportunity match notifications: run once now (repeatable jobs don't fire
   // immediately), then daily so new listings reach matched researchers promptly.
   await opportunityMatchQueue.add('match', {}).catch(() => {});
@@ -338,6 +364,7 @@ async function shutdown(signal: string): Promise<void> {
   await ingestWorker.close();
   await discoveryIngestWorker.close();
   await emailDigestWorker.close();
+  await newsletterWorker.close();
   await opportunityMatchWorker.close();
   await aiSummariesWorker.close();
   await citationWorker.close();
@@ -346,6 +373,7 @@ async function shutdown(signal: string): Promise<void> {
   await ingestQueue.close();
   await discoveryIngestQueue.close();
   await emailDigestQueue.close();
+  await newsletterQueue.close();
   await opportunityMatchQueue.close();
   await aiSummariesQueue.close();
   await citationQueue.close();

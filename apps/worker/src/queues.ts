@@ -20,6 +20,7 @@ export const QUEUES = {
   opportunityIngest: 'opportunity.ingest',
   discoveryIngest: 'discovery.ingest',
   emailDigest: 'email.digest',
+  newsletter: 'email.newsletter',
   opportunityMatch: 'opportunity.match',
   aiSummaries: 'ai.summaries',
 } as const;

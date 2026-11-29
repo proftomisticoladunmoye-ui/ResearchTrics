@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@researchtrics/ui';
+import { NewsletterSignup } from './newsletter-signup';
 
 /** Footer (Spec §82). */
 const COLUMNS: { heading: string; links: { href: string; label: string }[] }[] = [
@@ -45,6 +46,13 @@ const COLUMNS: { heading: string; links: { href: string; label: string }[] }[] =
 export function SiteFooter() {
   return (
     <footer className="mt-24 border-t border-rt-border bg-rt-white">
+      <div className="border-b border-rt-border">
+        <div className="mx-auto max-w-7xl px-4 py-8">
+          <div className="mx-auto max-w-xl text-center sm:text-left">
+            <NewsletterSignup source="footer" />
+          </div>
+        </div>
+      </div>
       <div className="mx-auto grid max-w-7xl grid-cols-2 gap-8 px-4 py-12 md:grid-cols-4">
         <div className="col-span-2 md:col-span-1">
           <Logo markSrc="/logo-mark.png" />
@@ -71,14 +79,10 @@ export function SiteFooter() {
         <div className="mx-auto flex max-w-7xl flex-col items-center gap-1 px-4 py-5 text-center text-xs leading-relaxed text-rt-muted">
           <p>
             © {new Date().getFullYear()} ResearchTrics. All rights reserved. A product of{' '}
-            <span className="font-medium text-rt-text">Psychtrix Initiative Limited</span>.
-          </p>
-          <p>
-            Founded by{' '}
             <Link href="/about" className="font-medium text-rt-text hover:text-rt-blue">
-              Assoc. Prof. Enoch O. Oladunmoye
-            </Link>{' '}
-            — the vision behind ResearchTrics.
+              Psychtrix Initiative Limited
+            </Link>
+            .
           </p>
         </div>
       </div>

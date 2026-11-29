@@ -13,7 +13,7 @@ export default function PrivacyPage() {
     <ContentPage
       title="Privacy Policy"
       intro="How we handle personal and scholarly data."
-      updated="August 2026"
+      updated="November 2026"
     >
       <p>
         This policy explains what data ResearchTrics processes and why. It is a plain-language
@@ -33,6 +33,12 @@ export default function PrivacyPage() {
         <li>
           <strong>Usage analytics</strong> — bot-filtered, aggregate view counts used to compute
           public metrics. We do not sell personal data.
+        </li>
+        <li>
+          <strong>Email updates</strong> — if you subscribe, we store your email address to send the
+          weekly ResearchTrics update (most-read research, citations, and visibility tips). We only
+          use addresses that people submit themselves, never scraped or discovered ones, and every
+          email includes a one-click unsubscribe link.
         </li>
       </ul>
 

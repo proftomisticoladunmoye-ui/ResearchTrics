@@ -41,5 +41,8 @@ export function renderSitemapIndex(entries: SitemapEntry[]): string {
 
 export const XML_HEADERS = {
   'content-type': 'application/xml; charset=utf-8',
-  'cache-control': 'public, max-age=3600',
+  // Long edge caching so a crawler fetch is served from cache, never by
+  // regenerating the (DB-heavy) sitemap on a cold instance — which intermittently
+  // 503'd. stale-while-revalidate keeps serving a good copy while it refreshes.
+  'cache-control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
 };

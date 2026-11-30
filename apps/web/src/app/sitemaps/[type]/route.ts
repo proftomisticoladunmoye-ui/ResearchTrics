@@ -2,7 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { SITEMAP_TYPES, renderUrlset, XML_HEADERS, type SitemapType } from '@/lib/sitemap';
 import { buildSitemapEntries } from '@/lib/sitemap-data';
 
-export const dynamic = 'force-dynamic';
+// ISR: generate once, then serve from Next's cache for 3h. Google's crawler no
+// longer regenerates the DB-heavy sitemap on every fetch (publications alone is
+// ~4k rows and took ~4s), which is what intermittently returned HTTP 503 and
+// made Search Console report "Couldn't read sitemap".
+export const revalidate = 10800;
 
 /** Per-type sitemap of PUBLIC content only (Spec §42, §71). */
 export async function GET(

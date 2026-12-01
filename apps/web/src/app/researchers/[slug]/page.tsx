@@ -35,26 +35,48 @@ export async function generateMetadata({
   if (!r || r.profileVisibility !== 'public') {
     return { title: 'Researcher', robots: { index: false } };
   }
-  const description = r.biography
-    ? r.biography.slice(0, 200)
-    : r.aiSummary
-      ? r.aiSummary.slice(0, 200)
-      : `${r.displayName} on ResearchTrics — ${r.researchtricsId}.`;
+  const aff = r.affiliations.find((a) => a.isPrimary) ?? r.affiliations[0];
+  // A keyword-rich title like ResearchGate/Academia profiles: name, role and
+  // affiliation — the strongest signal for name + institution searches.
+  const titleBits = [r.academicRank, aff?.institution.name].filter(Boolean).join(', ');
+  const title = titleBits ? `${r.displayName} — ${titleBits}` : r.displayName;
+  // A substantive description even when the bio is empty, so the profile isn't
+  // a thin page: role, affiliation, fields, and a clear "what you'll find".
+  const interests = r.interests.slice(0, 4).map((i) => i.label).join(', ');
+  const description = r.biography?.trim()
+    ? r.biography.slice(0, 300)
+    : r.aiSummary?.trim()
+      ? r.aiSummary.slice(0, 300)
+      : `${r.displayName}${titleBits ? ` — ${titleBits}` : ''}. ` +
+        `${interests ? `Research in ${interests}. ` : ''}` +
+        `View publications, citations and research profile on ResearchTrics.`;
   const ogImage = r.photoUrl ?? '/logo.png';
   return {
-    title: r.displayName,
+    title,
     description,
     alternates: { canonical: `${appUrl}/researchers/${r.slug}` },
     openGraph: {
       type: 'profile',
-      title: r.displayName,
+      title,
       description,
       url: `${appUrl}/researchers/${r.slug}`,
       siteName: 'ResearchTrics',
       images: [{ url: ogImage }],
     },
-    twitter: { card: 'summary', title: r.displayName, description, images: [ogImage] },
+    twitter: { card: 'summary', title, description, images: [ogImage] },
   };
+}
+
+/** Map a scholarly identifier to its canonical public URL (for sameAs). */
+function identifierUrl(scheme: string, value: string): string | null {
+  switch (scheme) {
+    case 'orcid': return `https://orcid.org/${value}`;
+    case 'scopus': return `https://www.scopus.com/authid/detail.uri?authorId=${value}`;
+    case 'wos': return `https://www.webofscience.com/wos/author/record/${value}`;
+    case 'openalex': return `https://openalex.org/${value}`;
+    case 'scholar_url': return /^https?:\/\//.test(value) ? value : null;
+    default: return null;
+  }
 }
 
 export default async function ResearcherProfilePage({
@@ -90,28 +112,57 @@ export default async function ResearcherProfilePage({
 
   const orcid = r.orcidConnection?.orcid ?? r.identifiers.find((i) => i.scheme === 'orcid')?.value;
   const primaryAffiliation = r.affiliations.find((a) => a.isPrimary) ?? r.affiliations[0];
+  const profileUrl = `${appUrl}/researchers/${r.slug}`;
 
-  // Link the person entity out to every canonical identity we hold (ORCID,
-  // personal site) so Google can reconcile the profile with the known person (§11).
+  // Link the person entity out to every canonical scholarly identity we hold
+  // (ORCID, Scopus, Web of Science, OpenAlex, Google Scholar, personal site) so
+  // Google reconciles the profile with the known researcher across the web (§11).
   const sameAs = [
-    ...(orcid ? [`https://orcid.org/${orcid}`] : []),
-    ...(r.website ? [r.website] : []),
+    ...new Set(
+      [
+        ...r.identifiers.map((i) => identifierUrl(i.scheme, i.value)),
+        orcid ? `https://orcid.org/${orcid}` : null,
+        r.website ?? null,
+      ].filter((u): u is string => !!u),
+    ),
   ];
-  const personJsonLd = {
-    '@context': 'https://schema.org',
+
+  // The affiliation as a linked Organization — ROR + homepage as its sameAs, and
+  // a link to its ResearchTrics page, so the institution entity is connected too.
+  const inst = primaryAffiliation?.institution;
+  const affiliationOrg = inst
+    ? {
+        '@type': 'Organization',
+        name: inst.name,
+        url: `${appUrl}/institutions/${inst.slug}`,
+        ...((inst.rorId || inst.website)
+          ? { sameAs: [inst.rorId ? `https://ror.org/${inst.rorId}` : null, inst.website].filter((u): u is string => !!u) }
+          : {}),
+      }
+    : null;
+
+  const person = {
     '@type': 'Person',
     name: r.displayName,
     ...(r.photoUrl ? { image: r.photoUrl } : {}),
     ...(r.academicRank ? { jobTitle: r.academicRank } : {}),
     ...(r.biography ? { description: r.biography } : r.aiSummary ? { description: r.aiSummary } : {}),
-    ...(orcid ? { identifier: `https://orcid.org/${orcid}` } : {}),
+    identifier: orcid ? `https://orcid.org/${orcid}` : r.researchtricsId,
     ...(sameAs.length ? { sameAs } : {}),
     ...(r.interests.length ? { knowsAbout: r.interests.map((i) => i.label) } : {}),
-    ...(primaryAffiliation
-      ? { affiliation: { '@type': 'Organization', name: primaryAffiliation.institution.name } }
-      : {}),
-    url: `${appUrl}/researchers/${r.slug}`,
-    mainEntityOfPage: `${appUrl}/researchers/${r.slug}`,
+    ...(affiliationOrg ? { affiliation: affiliationOrg, worksFor: affiliationOrg } : {}),
+    url: profileUrl,
+    mainEntityOfPage: profileUrl,
+  };
+
+  // ProfilePage is Google's dedicated markup for a page that is primarily about
+  // one person — the standard for researcher/author profiles (ResearchGate,
+  // Academia, Scholar-style). The Person is its mainEntity.
+  const profilePageJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    dateModified: r.updatedAt.toISOString(),
+    mainEntity: person,
   };
 
   const breadcrumbJsonLd = {
@@ -128,7 +179,7 @@ export default async function ResearcherProfilePage({
     <div className="mx-auto max-w-5xl px-4 py-12">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(personJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(profilePageJsonLd) }}
       />
       <script
         type="application/ld+json"

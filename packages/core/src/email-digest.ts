@@ -1,5 +1,6 @@
 import { prisma, type PrismaClient } from '@researchtrics/db';
 import { getEmailProvider, type EmailMessage } from './email';
+import { isEmailSuppressed } from './email-events';
 import { logger } from './logger';
 
 /**
@@ -189,8 +190,14 @@ export async function sendEngagementDigests(
   for (const recipientId of recipientIds) {
     const digest = await buildEngagementDigest(recipientId, sinceDays, client);
     if (!digest) continue;
+    if (await isEmailSuppressed(digest.email, client)) continue; // bounced/complained
     try {
-      await getEmailProvider().send({ to: digest.email, ...engagementDigestTemplate(digest, appUrl) });
+      await getEmailProvider().send({
+        to: digest.email,
+        ...engagementDigestTemplate(digest, appUrl),
+        // Researchers manage cadence in-app; expose it as List-Unsubscribe too.
+        headers: { 'List-Unsubscribe': `<${appUrl.replace(/\/$/, '')}/dashboard/profile>` },
+      });
       sent += 1;
     } catch (err) {
       logger.warn({ err, to: digest.email }, 'Engagement digest send failed');

@@ -20,6 +20,7 @@ const ADMIN_NAV = [
   { href: '/admin/publications', label: 'Publications' },
   { href: '/admin/research-bulletin', label: 'Research Bulletin' },
   { href: '/admin/blog', label: 'Blog' },
+  { href: '/admin/email', label: 'Email' },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

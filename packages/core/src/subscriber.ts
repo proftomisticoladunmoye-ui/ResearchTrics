@@ -1,8 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { prisma, type PrismaClient } from '@researchtrics/db';
 import { getEmailProvider, type EmailMessage } from './email';
+import { isEmailSuppressed, suppressedAmong } from './email-events';
 import { logger } from './logger';
 import { mostViewedBulletins } from './bulletin';
+
+/**
+ * RFC 8058 one-click unsubscribe headers. Gmail/Yahoo bulk-sender rules require
+ * these on marketing mail; the URL accepts a POST at /api/v1/unsubscribe.
+ */
+function listUnsubHeaders(appUrl: string, token: string): Record<string, string> {
+  const api = `${appUrl.replace(/\/$/, '')}/api/v1/unsubscribe?token=${encodeURIComponent(token)}`;
+  return { 'List-Unsubscribe': `<${api}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+}
 
 /**
  * Retention engine — email subscribers (§41). Visitors and users opt in to a
@@ -117,7 +127,12 @@ export function welcomeTemplate(appUrl: string, unsubUrl: string): Omit<EmailMes
 }
 
 async function sendWelcome(email: string, token: string, appUrl: string, client: PrismaClient): Promise<void> {
-  await getEmailProvider().send({ to: email, ...welcomeTemplate(appUrl, unsubscribeUrl(appUrl, token)) });
+  if (await isEmailSuppressed(email, client)) return; // bounced/complained — never email
+  await getEmailProvider().send({
+    to: email,
+    ...welcomeTemplate(appUrl, unsubscribeUrl(appUrl, token)),
+    headers: listUnsubHeaders(appUrl, token),
+  });
   await client.subscriber.update({ where: { email }, data: { welcomedAt: new Date() } }).catch(() => {});
 }
 
@@ -172,10 +187,17 @@ export async function sendWeeklyNewsletter(
   }
 
   const subscribers = await client.subscriber.findMany({ where: { status: 'active' }, select: { email: true, unsubscribeToken: true } });
+  // Never send to bounced/complained addresses — protects inbox placement.
+  const suppressed = await suppressedAmong(subscribers.map((s) => s.email), client);
   let sent = 0;
   for (const s of subscribers) {
+    if (suppressed.has(s.email.toLowerCase())) continue;
     try {
-      await getEmailProvider().send({ to: s.email, ...newsletterTemplate(highlights, appUrl, unsubscribeUrl(appUrl, s.unsubscribeToken)) });
+      await getEmailProvider().send({
+        to: s.email,
+        ...newsletterTemplate(highlights, appUrl, unsubscribeUrl(appUrl, s.unsubscribeToken)),
+        headers: listUnsubHeaders(appUrl, s.unsubscribeToken),
+      });
       sent += 1;
     } catch (err) {
       logger.warn({ err, to: s.email }, 'Newsletter send failed');

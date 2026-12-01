@@ -1818,3 +1818,35 @@ model Subscriber {
   @@index([status])
   @@map("subscribers")
 }
+
+/// Email deliverability + tracking (§41). Raw per-message events ingested from
+/// the Resend webhook (delivered/opened/clicked/bounced/complained) power open &
+/// click rates; a bounce/complaint also writes an EmailSuppression so that
+/// address is never emailed again (required for good inbox placement + consent).
+enum EmailEventType {
+  delivered
+  opened
+  clicked
+  bounced
+  complained
+}
+
+model EmailEvent {
+  id        String         @id @default(uuid())
+  email     String
+  type      EmailEventType
+  messageId String?        @map("message_id")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@index([type, createdAt])
+  @@index([email])
+  @@map("email_events")
+}
+
+model EmailSuppression {
+  email     String   @id
+  reason    String // "bounced" | "complained" | "manual"
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("email_suppressions")
+}

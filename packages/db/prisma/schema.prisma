@@ -420,6 +420,12 @@ model Researcher {
   plan      PlanTier  @default(free)
   planUntil DateTime? @map("plan_until")
 
+  // Email preferences (§41) — the preference center. Default on (activity the
+  // researcher opted into by joining); each can be turned off independently.
+  emailDigest     Boolean @default(true) @map("email_digest")
+  emailMilestones Boolean @default(true) @map("email_milestones")
+  emailOnboarding Boolean @default(true) @map("email_onboarding")
+
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")

@@ -248,3 +248,38 @@ export async function listResearchers(
 
   return { items, total };
 }
+
+export interface EmailPreferences {
+  emailDigest: boolean;
+  emailMilestones: boolean;
+  emailOnboarding: boolean;
+}
+
+/** Read a researcher's email preferences (defaults to all on). */
+export async function getEmailPreferences(researcherId: string, client: PrismaClient = prisma): Promise<EmailPreferences> {
+  const r = await client.researcher.findUnique({
+    where: { id: researcherId },
+    select: { emailDigest: true, emailMilestones: true, emailOnboarding: true },
+  });
+  return {
+    emailDigest: r?.emailDigest ?? true,
+    emailMilestones: r?.emailMilestones ?? true,
+    emailOnboarding: r?.emailOnboarding ?? true,
+  };
+}
+
+/** Update a researcher's email preferences (only the fields provided). */
+export async function updateEmailPreferences(
+  researcherId: string,
+  prefs: Partial<EmailPreferences>,
+  client: PrismaClient = prisma,
+): Promise<void> {
+  await client.researcher.update({
+    where: { id: researcherId },
+    data: {
+      ...(prefs.emailDigest !== undefined ? { emailDigest: prefs.emailDigest } : {}),
+      ...(prefs.emailMilestones !== undefined ? { emailMilestones: prefs.emailMilestones } : {}),
+      ...(prefs.emailOnboarding !== undefined ? { emailOnboarding: prefs.emailOnboarding } : {}),
+    },
+  });
+}

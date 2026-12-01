@@ -104,7 +104,7 @@ export async function sendMilestoneEmails(
 ): Promise<{ candidates: number; sent: number; backfilled: number }> {
   const base = appUrl.replace(/\/$/, '');
   const researchers = await client.researcher.findMany({
-    where: { deletedAt: null, userId: { not: null }, user: { is: { emailVerified: true } } },
+    where: { deletedAt: null, userId: { not: null }, emailMilestones: true, user: { is: { emailVerified: true } } },
     select: { id: true, displayName: true, user: { select: { email: true } } },
   });
   if (researchers.length === 0) return { candidates: 0, sent: 0, backfilled: 0 };

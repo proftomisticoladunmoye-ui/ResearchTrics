@@ -38,9 +38,10 @@ export async function buildEngagementDigest(
 ): Promise<EngagementDigest | null> {
   const researcher = await client.researcher.findUnique({
     where: { id: researcherId },
-    select: { displayName: true, user: { select: { email: true, emailVerified: true } } },
+    select: { displayName: true, emailDigest: true, user: { select: { email: true, emailVerified: true } } },
   });
   if (!researcher?.user?.emailVerified) return null; // only verified, registered users
+  if (!researcher.emailDigest) return null; // opted out of the activity digest
 
   const since = new Date(Date.now() - sinceDays * 86_400_000);
   const [notifs, profileViews] = await Promise.all([

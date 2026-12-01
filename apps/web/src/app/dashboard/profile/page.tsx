@@ -8,6 +8,7 @@ import { ProfileEditForm } from '@/components/profile-edit-form';
 import { PhotoUpload } from '@/components/photo-upload';
 import { AffiliationManager } from '@/components/affiliation-manager';
 import { ResendVerification } from '@/components/resend-verification';
+import { EmailPreferences } from '@/components/email-preferences';
 
 export const metadata: Metadata = {
   title: 'Edit profile',
@@ -143,6 +144,16 @@ export default async function DashboardProfilePage({
 
       <Card className="mt-6 p-6">
         <ProfileEditForm initial={initial} />
+      </Card>
+
+      <Card className="mt-6 p-6">
+        <EmailPreferences
+          initial={{
+            emailDigest: researcher.emailDigest,
+            emailMilestones: researcher.emailMilestones,
+            emailOnboarding: researcher.emailOnboarding,
+          }}
+        />
       </Card>
     </div>
   );

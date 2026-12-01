@@ -1,6 +1,6 @@
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { updateProfile, setInterests, authorize, validationError, unauthorized } from '@researchtrics/core';
+import { updateProfile, setInterests, updateEmailPreferences, authorize, validationError, unauthorized } from '@researchtrics/core';
 import { ok, fail } from '@/lib/api';
 import { getCurrentUser } from '@/lib/current-user';
 
@@ -19,6 +19,13 @@ const patchSchema = z.object({
   photoUrl: z.string().max(500).nullish().or(z.literal('')),
   profileVisibility: z.enum(['public', 'researchers', 'institution', 'private']).optional(),
   interests: z.array(z.string().min(1).max(80)).max(30).optional(),
+  emailPreferences: z
+    .object({
+      emailDigest: z.boolean().optional(),
+      emailMilestones: z.boolean().optional(),
+      emailOnboarding: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -34,7 +41,7 @@ export async function PATCH(req: NextRequest) {
     const parsed = patchSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) throw validationError('Invalid profile update', parsed.error.flatten());
 
-    const { interests, website, photoUrl, ...profile } = parsed.data;
+    const { interests, website, photoUrl, emailPreferences, ...profile } = parsed.data;
     await updateProfile(
       user.researcher.id,
       {
@@ -45,6 +52,7 @@ export async function PATCH(req: NextRequest) {
       user.id,
     );
     if (interests) await setInterests(user.researcher.id, interests);
+    if (emailPreferences) await updateEmailPreferences(user.researcher.id, emailPreferences);
 
     return ok({ updated: true });
   } catch (err) {

@@ -116,6 +116,7 @@ export async function sendOnboardingDrip(
     where: {
       deletedAt: null,
       userId: { not: null },
+      emailOnboarding: true,
       createdAt: { lte: new Date(now - STAGES[0]!.afterDays * DAY), gte: new Date(now - (maxDays + 21) * DAY) },
       user: { is: { emailVerified: true } },
     },

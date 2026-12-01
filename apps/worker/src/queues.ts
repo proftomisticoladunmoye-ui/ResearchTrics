@@ -22,6 +22,7 @@ export const QUEUES = {
   emailDigest: 'email.digest',
   newsletter: 'email.newsletter',
   onboardingDrip: 'email.onboarding',
+  milestones: 'email.milestones',
   opportunityMatch: 'opportunity.match',
   aiSummaries: 'ai.summaries',
 } as const;

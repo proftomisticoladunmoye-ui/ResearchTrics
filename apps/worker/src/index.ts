@@ -15,6 +15,7 @@ import {
   sendEngagementDigests,
   sendWeeklyNewsletter,
   sendOnboardingDrip,
+  sendMilestoneEmails,
   emailProviderFromEnv,
   setEmailProvider,
   type DiscoveryProviderName,
@@ -220,6 +221,22 @@ onboardingWorker.on('failed', (job, err) =>
   logger.error({ jobId: job?.id, err }, 'Onboarding drip job failed'),
 );
 
+// Milestone emails (retention engine, §41): real-time "your work was read N
+// times / cited / profile viewed" hooks. Daily; gated on MILESTONE_EMAILS_ENABLED.
+const milestonesQueue = new Queue(QUEUES.milestones, { connection, defaultJobOptions });
+const milestonesWorker = new Worker(
+  QUEUES.milestones,
+  async (job: Job) => {
+    const result = await sendMilestoneEmails();
+    logger.info({ jobId: job.id, ...result }, 'Milestone emails sent');
+    return result;
+  },
+  { connection, concurrency: 1 },
+);
+milestonesWorker.on('failed', (job, err) =>
+  logger.error({ jobId: job?.id, err }, 'Milestone emails job failed'),
+);
+
 // Opportunity matching notifications (§41): match registered researchers to newly
 // ingested opportunities and notify them (bell + folded into the weekly digest).
 // Always on — it is grounded in the researcher's own interests and idempotent.
@@ -355,6 +372,16 @@ async function bootstrap(): Promise<void> {
     logger.info('Onboarding drip scheduled (immediate + daily)');
   }
 
+  // Milestone emails, when enabled — daily; the first run per researcher
+  // backfills historical totals silently, then only genuine new crossings email.
+  if (process.env.MILESTONE_EMAILS_ENABLED === 'true') {
+    await milestonesQueue.add('milestones', {}).catch(() => {});
+    await milestonesQueue
+      .add('milestones', {}, { repeat: { every: 24 * 60 * 60 * 1000 }, jobId: 'milestones-daily' })
+      .catch((err) => logger.warn({ err }, 'Could not schedule milestone emails'));
+    logger.info('Milestone emails scheduled (immediate + daily)');
+  }
+
   // Opportunity match notifications: run once now (repeatable jobs don't fire
   // immediately), then daily so new listings reach matched researchers promptly.
   await opportunityMatchQueue.add('match', {}).catch(() => {});
@@ -394,6 +421,7 @@ async function shutdown(signal: string): Promise<void> {
   await emailDigestWorker.close();
   await newsletterWorker.close();
   await onboardingWorker.close();
+  await milestonesWorker.close();
   await opportunityMatchWorker.close();
   await aiSummariesWorker.close();
   await citationWorker.close();
@@ -404,6 +432,7 @@ async function shutdown(signal: string): Promise<void> {
   await emailDigestQueue.close();
   await newsletterQueue.close();
   await onboardingQueue.close();
+  await milestonesQueue.close();
   await opportunityMatchQueue.close();
   await aiSummariesQueue.close();
   await citationQueue.close();

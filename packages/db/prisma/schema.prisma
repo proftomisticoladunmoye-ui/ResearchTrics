@@ -1862,3 +1862,19 @@ model OnboardingEmail {
   @@unique([researcherId, step])
   @@map("onboarding_emails")
 }
+
+/// Milestone emails (§41) — records each (researcher, metric, threshold) once
+/// it's been reached, so a milestone ("your work was cited 50 times") fires at
+/// most one real-time email. A special metric "_init" marks a researcher's first
+/// evaluation so pre-existing totals are backfilled silently (never spammed).
+model ResearcherMilestone {
+  id           String   @id @default(uuid())
+  researcherId String   @map("researcher_id")
+  metric       String // "reads" | "citations" | "profile_views" | "_init"
+  threshold    Int
+  sentAt       DateTime @default(now()) @map("sent_at")
+
+  @@unique([researcherId, metric, threshold])
+  @@index([researcherId])
+  @@map("researcher_milestones")
+}

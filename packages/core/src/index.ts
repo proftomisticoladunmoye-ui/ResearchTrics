@@ -60,6 +60,7 @@ export * from './notifications';
 export * from './subscriber';
 export * from './email-events';
 export * from './onboarding-drip';
+export * from './milestones';
 export * from './email-digest';
 // Re-export the federation toolkit (provider interface, adapters, health).
 export * from '@researchtrics/federation';

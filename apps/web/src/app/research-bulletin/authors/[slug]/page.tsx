@@ -17,11 +17,18 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const profile = await getBulletinAuthorProfile(slug);
   if (!profile) return { title: 'Author', robots: { index: false, follow: false } };
   const url = `${appUrl}/research-bulletin/authors/${slug}`;
+  const n = profile.bulletins.length;
+  const withAff = profile.affiliation ? `${profile.name}, ${profile.affiliation}` : profile.name;
+  const title = `${withAff} — ${SERIES_NAME} author`;
+  const description =
+    `${withAff} — author of ${n} research ${n === 1 ? 'bulletin' : 'bulletins'} in the ${SERIES_NAME}. ` +
+    `Read their scholarly articles, DOIs and citations on ResearchTrics.`;
   return {
-    title: `${profile.name} — ${SERIES_NAME}`,
-    description: `Research Bulletins authored by ${profile.name} in the ${SERIES_NAME}.`,
+    title,
+    description,
     alternates: { canonical: url },
-    openGraph: { type: 'profile', title: profile.name, url, siteName: 'ResearchTrics' },
+    openGraph: { type: 'profile', title, description, url, siteName: 'ResearchTrics', images: [{ url: '/logo.png' }] },
+    twitter: { card: 'summary', title, description, images: ['/logo.png'] },
   };
 }
 
@@ -30,18 +37,49 @@ export default async function BulletinAuthorPage({ params }: { params: Promise<{
   const profile = await getBulletinAuthorProfile(slug);
   if (!profile) notFound();
 
-  const jsonLd = {
-    '@context': 'https://schema.org',
+  const url = `${appUrl}/research-bulletin/authors/${slug}`;
+  const n = profile.bulletins.length;
+  // Newest bulletin's date doubles as the profile's dateModified (list is
+  // ordered newest-first).
+  const dateModified = profile.bulletins.find((b) => b.publicationDate)?.publicationDate ?? null;
+
+  const person = {
     '@type': 'Person',
     name: profile.name,
-    ...(profile.affiliation ? { affiliation: profile.affiliation } : {}),
-    ...(profile.orcid ? { identifier: `https://orcid.org/${profile.orcid}` } : {}),
-    url: `${appUrl}/research-bulletin/authors/${slug}`,
+    description:
+      `Author of ${n} research ${n === 1 ? 'bulletin' : 'bulletins'} in the ${SERIES_NAME}` +
+      `${profile.affiliation ? `, ${profile.affiliation}` : ''}.`,
+    ...(profile.affiliation ? { affiliation: { '@type': 'Organization', name: profile.affiliation }, worksFor: { '@type': 'Organization', name: profile.affiliation } } : {}),
+    ...(profile.orcid
+      ? { identifier: `https://orcid.org/${profile.orcid}`, sameAs: [`https://orcid.org/${profile.orcid}`] }
+      : {}),
+    url,
+    mainEntityOfPage: url,
+  };
+
+  // ProfilePage — Google's dedicated markup for a page about one person; matches
+  // the main researcher profiles so bulletin authors get the same profile SEO.
+  const profilePageJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    ...(dateModified ? { dateModified: dateModified.toISOString() } : {}),
+    mainEntity: person,
+  };
+
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: appUrl },
+      { '@type': 'ListItem', position: 2, name: SERIES_NAME, item: `${appUrl}/research-bulletin` },
+      { '@type': 'ListItem', position: 3, name: profile.name, item: url },
+    ],
   };
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(profilePageJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
       <nav className="mb-4 text-xs text-rt-muted" aria-label="Breadcrumb">
         <Link href="/research-bulletin" className="hover:underline">Research Bulletin</Link>
         <span className="mx-1">/</span>

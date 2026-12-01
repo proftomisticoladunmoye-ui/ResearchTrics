@@ -1850,3 +1850,15 @@ model EmailSuppression {
 
   @@map("email_suppressions")
 }
+
+/// Onboarding drip log (§41) — one row per (researcher, step) once that step is
+/// handled, so the "how to use ResearchTrics" sequence never emails a step twice.
+model OnboardingEmail {
+  id           String   @id @default(uuid())
+  researcherId String   @map("researcher_id")
+  step         String // "profile" | "publications" | "outputs"
+  sentAt       DateTime @default(now()) @map("sent_at")
+
+  @@unique([researcherId, step])
+  @@map("onboarding_emails")
+}

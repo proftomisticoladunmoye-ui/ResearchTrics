@@ -14,6 +14,7 @@ import {
   refreshCitationCounts,
   sendEngagementDigests,
   sendWeeklyNewsletter,
+  sendOnboardingDrip,
   emailProviderFromEnv,
   setEmailProvider,
   type DiscoveryProviderName,
@@ -202,6 +203,23 @@ newsletterWorker.on('failed', (job, err) =>
   logger.error({ jobId: job?.id, err }, 'Weekly newsletter job failed'),
 );
 
+// Onboarding drip (retention engine, §41): the "how to use ResearchTrics"
+// sequence for newly-registered researchers. Daily; gated on
+// ONBOARDING_DRIP_ENABLED; needs a real email transport.
+const onboardingQueue = new Queue(QUEUES.onboardingDrip, { connection, defaultJobOptions });
+const onboardingWorker = new Worker(
+  QUEUES.onboardingDrip,
+  async (job: Job) => {
+    const result = await sendOnboardingDrip();
+    logger.info({ jobId: job.id, ...result }, 'Onboarding drip sent');
+    return result;
+  },
+  { connection, concurrency: 1 },
+);
+onboardingWorker.on('failed', (job, err) =>
+  logger.error({ jobId: job?.id, err }, 'Onboarding drip job failed'),
+);
+
 // Opportunity matching notifications (§41): match registered researchers to newly
 // ingested opportunities and notify them (bell + folded into the weekly digest).
 // Always on — it is grounded in the researcher's own interests and idempotent.
@@ -327,6 +345,16 @@ async function bootstrap(): Promise<void> {
     logger.info('Weekly subscriber newsletter scheduled');
   }
 
+  // Onboarding drip, when enabled — runs daily; the module itself only emails a
+  // stage when it's due AND still incomplete.
+  if (process.env.ONBOARDING_DRIP_ENABLED === 'true') {
+    await onboardingQueue.add('drip', {}).catch(() => {});
+    await onboardingQueue
+      .add('drip', {}, { repeat: { every: 24 * 60 * 60 * 1000 }, jobId: 'onboarding-drip-daily' })
+      .catch((err) => logger.warn({ err }, 'Could not schedule onboarding drip'));
+    logger.info('Onboarding drip scheduled (immediate + daily)');
+  }
+
   // Opportunity match notifications: run once now (repeatable jobs don't fire
   // immediately), then daily so new listings reach matched researchers promptly.
   await opportunityMatchQueue.add('match', {}).catch(() => {});
@@ -365,6 +393,7 @@ async function shutdown(signal: string): Promise<void> {
   await discoveryIngestWorker.close();
   await emailDigestWorker.close();
   await newsletterWorker.close();
+  await onboardingWorker.close();
   await opportunityMatchWorker.close();
   await aiSummariesWorker.close();
   await citationWorker.close();
@@ -374,6 +403,7 @@ async function shutdown(signal: string): Promise<void> {
   await discoveryIngestQueue.close();
   await emailDigestQueue.close();
   await newsletterQueue.close();
+  await onboardingQueue.close();
   await opportunityMatchQueue.close();
   await aiSummariesQueue.close();
   await citationQueue.close();

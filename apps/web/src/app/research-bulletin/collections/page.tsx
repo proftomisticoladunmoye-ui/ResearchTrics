@@ -14,7 +14,14 @@ export const metadata: Metadata = {
 export const revalidate = 300;
 
 export default async function CollectionsPage() {
-  const collections = await listCollections();
+  // Resilient fetch: now that this page is ISR (prerendered at build), a transient
+  // DB hiccup during build must not fail the deploy — ISR refills within 5 min.
+  let collections: Awaited<ReturnType<typeof listCollections>> = [];
+  try {
+    collections = await listCollections();
+  } catch {
+    collections = [];
+  }
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">
       <nav className="mb-4 text-xs text-rt-muted" aria-label="Breadcrumb">

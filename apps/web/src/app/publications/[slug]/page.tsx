@@ -6,7 +6,7 @@ import {
   getEntityMetrics,
   getFollowState,
   isPublicationSaved,
-  isDataCiteMintConfigured,
+  publicationDoiProvider,
   CITATION_FORMATS,
   type CitationFormat,
 } from '@researchtrics/core';
@@ -118,10 +118,11 @@ export default async function PublicationPage({
     ? await getFollowState(primaryAuthor!.id, viewer!.researcher!.id)
     : null;
   const saved = viewer?.researcher ? await isPublicationSaved(viewer.researcher.id, p.id) : false;
-  // Authors can mint a DOI for a work that has none, when DataCite is configured.
+  // Authors can mint a free, citable DOI for a work that has none, when a DOI
+  // backend (Zenodo, free — or DataCite) is configured.
   const viewerIsAuthor =
     !!viewer?.researcher && p.authors.some((a) => a.researcher?.id === viewer.researcher!.id);
-  const canMintDoi = viewerIsAuthor && !doi && isDataCiteMintConfigured();
+  const canMintDoi = viewerIsAuthor && !doi && publicationDoiProvider() !== null;
   // Authors can push their own works into their ORCID record when work sync is on.
   const showOrcidSync = viewerIsAuthor && isOrcidWorkSyncEnabled();
   const orcidSynced = showOrcidSync

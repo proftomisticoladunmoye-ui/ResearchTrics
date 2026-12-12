@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { useSession } from './session-provider';
 
 /**
  * Bottom tab bar for mobile only (hidden from `md` up — tablet/laptop use the
@@ -63,8 +64,10 @@ const TABS: Array<{ href: string; label: string; icon: ReactNode; match: (p: str
   },
 ];
 
-export function MobileTabBar({ unreadCount = 0 }: { unreadCount?: number }) {
+export function MobileTabBar() {
   const pathname = usePathname() ?? '/';
+  const { session } = useSession();
+  const unreadCount = session.unreadCount;
   return (
     <nav
       aria-label="Primary mobile"

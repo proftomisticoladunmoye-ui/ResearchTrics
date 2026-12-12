@@ -1,10 +1,31 @@
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { updateProfile, setInterests, updateEmailPreferences, authorize, validationError, unauthorized } from '@researchtrics/core';
+import { updateProfile, setInterests, updateEmailPreferences, countUnreadNotifications, authorize, validationError, unauthorized } from '@researchtrics/core';
 import { ok, fail } from '@/lib/api';
 import { getCurrentUser } from '@/lib/current-user';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * Current session summary for the client header/mobile bar. Returning this to a
+ * small client island lets the layout and public pages render WITHOUT reading
+ * cookies server-side, so they become statically/ISR cacheable. Always 200 — a
+ * signed-out visitor gets { signedIn: false } rather than an error.
+ */
+export async function GET() {
+  const user = await getCurrentUser().catch(() => null);
+  if (!user) return ok({ signedIn: false });
+  const r = user.researcher;
+  const unreadCount = r ? await countUnreadNotifications(r.id).catch(() => 0) : 0;
+  return ok({
+    signedIn: true,
+    email: user.email,
+    unreadCount,
+    researcher: r
+      ? { displayName: r.displayName, slug: r.slug, researchtricsId: r.researchtricsId, photoUrl: r.photoUrl }
+      : null,
+  });
+}
 
 const patchSchema = z.object({
   displayName: z.string().min(2).max(120).optional(),

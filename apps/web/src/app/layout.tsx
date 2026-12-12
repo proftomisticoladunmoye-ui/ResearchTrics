@@ -3,8 +3,8 @@ import './globals.css';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { MobileTabBar } from '@/components/mobile-tab-bar';
-import { getCurrentUser } from '@/lib/current-user';
-import { countUnreadNotifications } from '@researchtrics/core';
+import { SessionProvider } from '@/components/session-provider';
+import { InstallPrompt } from '@/components/install-prompt';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
 
@@ -34,10 +34,10 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
-  const unread = user?.researcher ? await countUnreadNotifications(user.researcher.id) : 0;
-
+// No cookie/session reads here — auth is resolved client-side via SessionProvider
+// so this layout (and every public page under it) renders statically / ISR and
+// is cacheable, instead of per-request SSR.
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body className="font-sans antialiased pb-16 md:pb-0">
@@ -47,10 +47,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         >
           Skip to content
         </a>
-        <SiteHeader />
-        <main id="main">{children}</main>
-        <SiteFooter />
-        <MobileTabBar unreadCount={unread} />
+        <SessionProvider>
+          <SiteHeader />
+          <main id="main">{children}</main>
+          <SiteFooter />
+          <MobileTabBar />
+          <InstallPrompt />
+        </SessionProvider>
       </body>
     </html>
   );

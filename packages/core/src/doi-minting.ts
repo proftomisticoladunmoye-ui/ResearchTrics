@@ -2,6 +2,33 @@ import { prisma, type PrismaClient } from '@researchtrics/db';
 import { badRequest, notFound, conflict } from './errors';
 import { logger } from './logger';
 import { normalizeOrcid } from './orcid';
+import { isZenodoConfigured, zenodoConfigFromEnv, mintZenodoDoi, type ZenodoCreator } from './zenodo';
+import { getStorageProvider } from './storage';
+
+/** Which DOI backend is active for publications: Zenodo (free) → DataCite → none. */
+export function publicationDoiProvider(env: NodeJS.ProcessEnv = process.env): 'zenodo' | 'datacite' | null {
+  if (isZenodoConfigured(env)) return 'zenodo';
+  if (dataCiteConfigFromEnv(env)) return 'datacite';
+  return null;
+}
+
+/** Map a ResearchTrics output type to a Zenodo `publication_type`. */
+function zenodoPublicationType(outputType: string): string {
+  const map: Record<string, string> = {
+    journal_article: 'article',
+    conference_paper: 'conferencepaper',
+    preprint: 'preprint',
+    book: 'book',
+    book_chapter: 'section',
+    thesis: 'thesis',
+    report: 'report',
+    research_report: 'report',
+    working_paper: 'workingpaper',
+    dataset: 'other',
+    software: 'other',
+  };
+  return map[outputType] ?? 'other';
+}
 
 /**
  * DataCite DOI minting (Spec §37). Registers a citable, resolvable DOI for a
@@ -157,6 +184,8 @@ export interface MintDoiResult {
   status: 'minted' | 'exists';
   /** `findable` (published) or `draft`. */
   state: string;
+  /** Which backend registered it. */
+  provider?: 'zenodo' | 'datacite';
 }
 
 /**
@@ -198,10 +227,10 @@ export async function mintPublicationDoi(
   opts: { publish?: boolean; appUrl?: string; fetchImpl?: typeof fetch; actorId?: string } = {},
   client: PrismaClient = prisma,
 ): Promise<MintDoiResult> {
-  const config = dataCiteConfigFromEnv();
-  if (!config) {
+  const provider = publicationDoiProvider();
+  if (!provider) {
     throw badRequest(
-      'DOI minting is not configured on this server. An administrator must set DATACITE_ENDPOINT, DATACITE_REPOSITORY_ID, DATACITE_PASSWORD, and DATACITE_PREFIX.',
+      'DOI minting is not configured on this server. An administrator must set ZENODO_TOKEN (free) or the four DATACITE_* variables.',
     );
   }
 
@@ -210,6 +239,7 @@ export async function mintPublicationDoi(
     include: {
       journal: { select: { name: true } },
       identifiers: { where: { scheme: 'doi' }, select: { value: true }, take: 1 },
+      primaryFile: { select: { storageKey: true, mimeType: true, filename: true, accessLevel: true } },
       authors: {
         orderBy: { authorOrder: 'asc' },
         select: { rawName: true, givenName: true, familyName: true, orcid: true },
@@ -218,29 +248,79 @@ export async function mintPublicationDoi(
   });
   if (!pub) throw notFound('Publication not found');
   if (pub.identifiers.length > 0) {
-    return { doi: pub.identifiers[0]!.value, status: 'exists', state: 'existing' };
+    return { doi: pub.identifiers[0]!.value, status: 'exists', state: 'existing', provider };
   }
 
   const appUrl = (opts.appUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.researchtrics.com').replace(/\/$/, '');
   const landingUrl = `${appUrl}/publications/${pub.slug}`;
   const publish = opts.publish ?? true;
-  const attributes = buildDataCiteAttributes(
-    {
-      title: pub.title,
-      slug: pub.slug,
-      outputType: pub.outputType,
-      abstract: pub.abstract,
-      publishedYear: pub.publishedYear,
-      publisher: pub.publisher,
-      journalName: pub.journal?.name ?? null,
-      authors: pub.authors,
-    },
-    landingUrl,
-    config.prefix,
-    publish,
-  );
 
-  const { doi, state } = await submitDataCiteDoi(config, attributes, publish, opts.fetchImpl);
+  let doi: string;
+  let state: string;
+
+  if (provider === 'zenodo') {
+    // Zenodo issues free, findable DOIs but must host the deposited work — so we
+    // only mint for an openly available full-text PDF the researcher hosts here.
+    // This keeps us from minting a duplicate DOI for a work already published
+    // (and DOI'd) elsewhere: those arrive with a DOI and never reach this path.
+    const file = pub.primaryFile;
+    if (!file || file.mimeType !== 'application/pdf') {
+      throw badRequest(
+        'To mint a free DOI, first upload the full-text PDF of this work as its primary file.',
+      );
+    }
+    if (file.accessLevel !== 'public') {
+      throw badRequest(
+        'A DOI can only be minted for an openly available work — set the full-text PDF’s access to public first.',
+      );
+    }
+    const bytes = await getStorageProvider().read?.(file.storageKey);
+    if (!bytes) throw badRequest('The full-text PDF could not be read for deposit. Please re-upload it and try again.');
+
+    const creators: ZenodoCreator[] = pub.authors.map((a) => ({
+      name:
+        a.familyName && a.givenName
+          ? `${a.familyName}, ${a.givenName}`
+          : a.rawName,
+      orcid: normalizeOrcid(a.orcid) ?? undefined,
+    }));
+    const zres = await mintZenodoDoi(
+      zenodoConfigFromEnv()!,
+      {
+        title: pub.title,
+        description: pub.abstract ?? pub.title,
+        creators: creators.length ? creators : [{ name: 'ResearchTrics' }],
+        publicationDate: pub.publishedYear ? `${pub.publishedYear}-01-01` : undefined,
+        url: landingUrl,
+        file: bytes,
+        filename: file.filename || `${pub.slug}.pdf`,
+        publicationType: zenodoPublicationType(pub.outputType),
+      },
+      opts.fetchImpl,
+    );
+    doi = zres.doi;
+    state = zres.state;
+  } else {
+    const config = dataCiteConfigFromEnv()!;
+    const attributes = buildDataCiteAttributes(
+      {
+        title: pub.title,
+        slug: pub.slug,
+        outputType: pub.outputType,
+        abstract: pub.abstract,
+        publishedYear: pub.publishedYear,
+        publisher: pub.publisher,
+        journalName: pub.journal?.name ?? null,
+        authors: pub.authors,
+      },
+      landingUrl,
+      config.prefix,
+      publish,
+    );
+    const dres = await submitDataCiteDoi(config, attributes, publish, opts.fetchImpl);
+    doi = dres.doi;
+    state = dres.state;
+  }
 
   try {
     await client.$transaction([
@@ -264,6 +344,6 @@ export async function mintPublicationDoi(
     throw conflict(`DOI ${doi} was minted but could not be saved locally — please retry to link it.`);
   }
 
-  logger.info({ publicationId, doi, state }, 'DOI minted');
-  return { doi, status: 'minted', state };
+  logger.info({ publicationId, doi, state, provider }, 'DOI minted');
+  return { doi, status: 'minted', state, provider };
 }

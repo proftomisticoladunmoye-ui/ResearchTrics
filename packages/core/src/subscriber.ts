@@ -142,10 +142,36 @@ export interface NewsletterHighlight {
   meta?: string;
 }
 
+/** A clearly-labelled sponsor slot for the weekly newsletter. */
+export interface NewsletterSponsor {
+  title: string;
+  body: string;
+  url: string;
+  cta?: string;
+}
+
+/**
+ * Build the optional newsletter sponsor from env vars, so a sold slot can be
+ * filled (and cleared) without a code deploy. Returns null unless a title, body
+ * and an http(s) URL are all present — a non-http(s) URL is rejected so the slot
+ * can never emit a `javascript:`/`data:` link.
+ */
+export function newsletterSponsorFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): NewsletterSponsor | null {
+  const title = env.NEWSLETTER_SPONSOR_TITLE?.trim();
+  const body = env.NEWSLETTER_SPONSOR_BODY?.trim();
+  const url = env.NEWSLETTER_SPONSOR_URL?.trim();
+  if (!title || !body || !url || !/^https?:\/\//i.test(url)) return null;
+  const cta = env.NEWSLETTER_SPONSOR_CTA?.trim() || 'Learn more';
+  return { title, body, url, cta };
+}
+
 export function newsletterTemplate(
   highlights: NewsletterHighlight[],
   appUrl: string,
   unsubUrl: string,
+  sponsor?: NewsletterSponsor | null,
 ): Omit<EmailMessage, 'to'> {
   const base = appUrl.replace(/\/$/, '');
   const subject = 'Research Visibility Weekly — the most-read research on ResearchTrics';
@@ -154,13 +180,26 @@ export function newsletterTemplate(
   const listHtml = highlights
     .map((h) => `<li><a href="${h.url}">${esc(h.title)}</a>${h.meta ? ` <span style="color:#888">— ${esc(h.meta)}</span>` : ''}</li>`)
     .join('');
+  const cta = sponsor?.cta ?? 'Learn more';
+  const sponsorText = sponsor
+    ? `\n—— Sponsored ——\n${sponsor.title}\n${sponsor.body}\n${cta}: ${sponsor.url}\n————\n`
+    : '';
+  const sponsorHtml = sponsor
+    ? `<div style="border:1px solid #eee;border-radius:8px;padding:12px 16px;margin:16px 0;background:#fafafa">` +
+      `<p style="margin:0 0 4px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#aaa">Sponsored</p>` +
+      `<p style="margin:0 0 4px"><strong>${esc(sponsor.title)}</strong></p>` +
+      `<p style="margin:0 0 8px;font-size:14px;color:#444">${esc(sponsor.body)}</p>` +
+      `<a href="${esc(sponsor.url)}">${esc(cta)} →</a>` +
+      `</div>`
+    : '';
   const text =
-    `This week on ResearchTrics — the most-read research:\n\n${listText}\n\n` +
+    `This week on ResearchTrics — the most-read research:\n\n${listText}\n${sponsorText}\n` +
     `Make your own work visible: ${base}/register\n\n` +
     `— ResearchTrics\nUnsubscribe: ${unsubUrl}`;
   const html =
     `<p><strong>This week on ResearchTrics</strong> — the most-read research:</p>` +
     `<ul>${listHtml}</ul>` +
+    sponsorHtml +
     `<p><a href="${base}/register">Make your own work visible →</a></p>` +
     `<p style="font-size:12px;color:#888">— ResearchTrics · <a href="${unsubUrl}">unsubscribe</a></p>`;
   return { subject, text, html };
@@ -188,6 +227,7 @@ export async function sendWeeklyNewsletter(
     logger.info('Weekly newsletter skipped — no featured content yet');
     return { recipients: 0, sent: 0, highlights: 0 };
   }
+  const sponsor = newsletterSponsorFromEnv();
 
   const [subs, researchers] = await Promise.all([
     client.subscriber.findMany({ where: { status: 'active' }, select: { email: true, unsubscribeToken: true } }),
@@ -216,7 +256,7 @@ export async function sendWeeklyNewsletter(
       ? listUnsubHeaders(appUrl, t.token)
       : { 'List-Unsubscribe': `<${base}/dashboard/profile>` };
     try {
-      await getEmailProvider().send({ to: t.email, ...newsletterTemplate(highlights, appUrl, unsub), headers });
+      await getEmailProvider().send({ to: t.email, ...newsletterTemplate(highlights, appUrl, unsub, sponsor), headers });
       sent += 1;
     } catch (err) {
       logger.warn({ err, to: t.email }, 'Newsletter send failed');

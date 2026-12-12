@@ -20,12 +20,17 @@ export function HeaderSession() {
   if (loading) return <div aria-hidden className="h-9 w-24" />;
 
   if (!session.signedIn) {
+    // "Sign in" is a lean text link (not a button) so the primary "Create profile"
+    // CTA keeps its padding/gutter on narrow phones instead of clipping at the edge.
     return (
       <>
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/login">Sign in</Link>
-        </Button>
-        <Button asChild size="sm">
+        <Link
+          href="/login"
+          className="whitespace-nowrap text-sm font-medium text-rt-muted hover:text-rt-blue"
+        >
+          Sign in
+        </Link>
+        <Button asChild size="sm" className="whitespace-nowrap">
           <Link href="/register">Create profile</Link>
         </Button>
       </>

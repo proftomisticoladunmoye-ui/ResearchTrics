@@ -1,6 +1,7 @@
 import { prisma, type PrismaClient } from '@researchtrics/db';
 import { getEmailProvider, type EmailMessage } from './email';
 import { isEmailSuppressed } from './email-events';
+import { recommendedPublications, type RecommendedPublication } from './recommendations';
 import { logger } from './logger';
 
 /**
@@ -24,6 +25,7 @@ export interface EngagementDigest {
   countries: string[];
   topPublications: Array<{ title: string; slug: string; count: number }>;
   opportunities: Array<{ title: string; slug: string; type: string }>;
+  recommendations: RecommendedPublication[];
 }
 
 function escapeHtml(s: string): string {
@@ -44,7 +46,7 @@ export async function buildEngagementDigest(
   if (!researcher.emailDigest) return null; // opted out of the activity digest
 
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const [notifs, profileViews] = await Promise.all([
+  const [notifs, profileViews, recommendations] = await Promise.all([
     client.notification.findMany({
       where: { recipientId: researcherId, createdAt: { gte: since } },
       include: {
@@ -57,6 +59,8 @@ export async function buildEngagementDigest(
     client.analyticsEvent.count({
       where: { entityType: 'researcher', entityId: researcherId, eventType: 'profile_view', isBot: false, occurredAt: { gte: since } },
     }),
+    // "Recommended for you" — matched to the researcher's interests (may be empty).
+    recommendedPublications(researcherId, 4, client),
   ]);
   if (notifs.length === 0 && profileViews === 0) return null;
 
@@ -97,6 +101,7 @@ export async function buildEngagementDigest(
     countries,
     topPublications: [...pubMap.values()].sort((a, b) => b.count - a.count).slice(0, 5),
     opportunities: [...oppMap.values()].slice(0, 5),
+    recommendations,
   };
 }
 
@@ -127,6 +132,9 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
   const oppLabel = (t: string) => t.replace(/_/g, ' ');
   const pubText = d.topPublications.map((p) => `• ${p.title} — ${p.count}`).join('\n');
   const oppText = d.opportunities.map((o) => `• ${o.title} (${oppLabel(o.type)})`).join('\n');
+  const recLine = (r: { title: string; firstAuthor: string | null; year: number | null }) =>
+    `${r.title}${r.firstAuthor ? ` — ${r.firstAuthor}` : ''}${r.year ? ` (${r.year})` : ''}`;
+  const recText = d.recommendations.map((r) => `• ${recLine(r)}`).join('\n');
 
   const engagementBlock =
     activity > 0
@@ -135,10 +143,14 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
   const oppBlock = d.opportunities.length
     ? `New opportunities matched to your interests:\n${oppText}\n\nBrowse all: ${appUrl}/opportunities\n\n`
     : '';
+  const recBlock = d.recommendations.length
+    ? `Recommended reading, matched to your interests:\n${recText}\n\nDiscover more: ${appUrl}/discover\n\n`
+    : '';
   const text =
     `Hi ${d.displayName},\n\n` +
     engagementBlock +
     oppBlock +
+    recBlock +
     `See details: ${appUrl}/notifications\n\n` +
     `— ResearchTrics\nManage emails: ${appUrl}/dashboard/profile`;
 
@@ -155,10 +167,23 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
     ? `<p><strong>New opportunities</strong> matched to your interests:</p><ul>${oppHtml}</ul>` +
       `<p><a href="${appUrl}/opportunities">Browse all opportunities</a></p>`
     : '';
+  const recHtml = d.recommendations
+    .map(
+      (r) =>
+        `<li><a href="${appUrl}/publications/${escapeHtml(r.slug)}">${escapeHtml(r.title)}</a>` +
+        `${r.firstAuthor ? ` <span style="color:#888">— ${escapeHtml(r.firstAuthor)}</span>` : ''}` +
+        `${r.year ? ` <span style="color:#888">(${r.year})</span>` : ''}</li>`,
+    )
+    .join('');
+  const recHtmlBlock = d.recommendations.length
+    ? `<p><strong>Recommended reading</strong>, matched to your interests:</p><ul>${recHtml}</ul>` +
+      `<p><a href="${appUrl}/discover">Discover more research</a></p>`
+    : '';
   const html =
     `<p>Hi ${escapeHtml(d.displayName)},</p>` +
     engagementHtml +
     oppHtmlBlock +
+    recHtmlBlock +
     `<p><a href="${appUrl}/notifications">See details</a></p>` +
     `<p style="font-size:12px;color:#888">— ResearchTrics · <a href="${appUrl}/dashboard/profile">manage emails</a></p>`;
 

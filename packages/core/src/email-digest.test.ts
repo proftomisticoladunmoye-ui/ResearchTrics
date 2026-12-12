@@ -16,6 +16,7 @@ const digest: EngagementDigest = {
   countries: ['Germany', 'Nigeria'],
   topPublications: [{ title: 'On Engines', slug: 'on-engines-1', count: 9 }],
   opportunities: [],
+  recommendations: [],
 };
 
 describe('engagementDigestTemplate', () => {
@@ -52,6 +53,32 @@ describe('engagementDigestTemplate', () => {
     expect(t.text).toContain('/opportunities');
     expect(t.html).toContain('Marie Curie Fellowship');
     expect(t.html).toContain('call for papers');
+  });
+
+  it('includes recommended reading matched to interests', () => {
+    const t = engagementDigestTemplate(
+      {
+        ...digest,
+        recommendations: [{ title: 'Measuring Visibility', slug: 'measuring-visibility-1', firstAuthor: 'Dr Lee', year: 2025 }],
+      },
+      'https://x',
+    );
+    expect(t.text).toContain('Recommended reading');
+    expect(t.text).toContain('Measuring Visibility — Dr Lee (2025)');
+    expect(t.html).toContain('/publications/measuring-visibility-1');
+    expect(t.html).toContain('/discover');
+  });
+
+  it('escapes HTML in recommended titles', () => {
+    const t = engagementDigestTemplate(
+      {
+        ...digest,
+        recommendations: [{ title: '<b>x</b>', slug: 's', firstAuthor: null, year: null }],
+      },
+      'https://x',
+    );
+    expect(t.html).toContain('&lt;b&gt;');
+    expect(t.html).not.toContain('<b>x</b>');
   });
 
   it('leads the subject with opportunities when there is no reader engagement', () => {

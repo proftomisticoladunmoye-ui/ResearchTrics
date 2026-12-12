@@ -23,11 +23,16 @@ services:
       pnpm install --frozen-lockfile &&
       pnpm --filter @researchtrics/db exec prisma generate &&
       pnpm --filter @researchtrics/web build
-    startCommand: pnpm --filter @researchtrics/web start
-    # Runs before each deploy goes live — applies migrations to Neon (uses
-    # DIRECT_URL). Requires a paid instance; drop it if deploying on `free` and
-    # run `prisma migrate deploy` manually instead.
-    preDeployCommand: pnpm --filter @researchtrics/db exec prisma migrate deploy
+    # Apply migrations at startup so the web code never serves against a schema
+    # that lacks its columns (the preDeploy below needs a PAID instance and is
+    # skipped while billing is unpaid). Uses the POOLED URL because Neon's direct
+    # endpoint can refuse connections (P1001); `migrate deploy` is idempotent.
+    startCommand: >-
+      DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy &&
+      pnpm --filter @researchtrics/web start
+    # Belt-and-suspenders: also runs before each deploy goes live (paid only).
+    # Overridden to the pooled URL for the same P1001 reason.
+    preDeployCommand: DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy
     healthCheckPath: /api/v1/health
     autoDeploy: true
     envVars:
@@ -58,7 +63,12 @@ services:
       pnpm install --frozen-lockfile &&
       pnpm --filter @researchtrics/db exec prisma generate &&
       pnpm --filter @researchtrics/worker build
-    startCommand: pnpm --filter @researchtrics/worker start
+    # The worker has no preDeploy, so it applies migrations at startup itself —
+    # this is what keeps Neon's schema ahead of the deployed code (pooled URL to
+    # dodge the Neon direct-endpoint P1001; migrate deploy is idempotent).
+    startCommand: >-
+      DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy &&
+      pnpm --filter @researchtrics/worker start
     autoDeploy: true
     envVars:
       - key: NODE_VERSION

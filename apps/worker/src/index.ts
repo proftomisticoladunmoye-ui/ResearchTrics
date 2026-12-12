@@ -16,6 +16,7 @@ import {
   sendWeeklyNewsletter,
   sendOnboardingDrip,
   sendMilestoneEmails,
+  sendReengagementEmails,
   emailProviderFromEnv,
   setEmailProvider,
   type DiscoveryProviderName,
@@ -237,6 +238,27 @@ milestonesWorker.on('failed', (job, err) =>
   logger.error({ jobId: job?.id, err }, 'Milestone emails job failed'),
 );
 
+// Re-engagement / win-back emails (retention engine, §41): reach researchers who
+// have gone dormant with a "what you missed + recommended reading" summary.
+// Daily; gated on REENGAGEMENT_EMAILS_ENABLED. Sent at most once per dormancy
+// spell, only when there's something worth saying.
+const reengagementQueue = new Queue(QUEUES.reengagement, { connection, defaultJobOptions });
+const reengagementWorker = new Worker(
+  QUEUES.reengagement,
+  async (job: Job) => {
+    const result = await sendReengagementEmails({
+      dormantDays: Number(process.env.REENGAGEMENT_DORMANT_DAYS ?? 30),
+      limit: Number(process.env.REENGAGEMENT_BATCH ?? 200),
+    });
+    logger.info({ jobId: job.id, ...result }, 'Re-engagement emails sent');
+    return result;
+  },
+  { connection, concurrency: 1 },
+);
+reengagementWorker.on('failed', (job, err) =>
+  logger.error({ jobId: job?.id, err }, 'Re-engagement emails job failed'),
+);
+
 // Opportunity matching notifications (§41): match registered researchers to newly
 // ingested opportunities and notify them (bell + folded into the weekly digest).
 // Always on — it is grounded in the researcher's own interests and idempotent.
@@ -382,6 +404,17 @@ async function bootstrap(): Promise<void> {
     logger.info('Milestone emails scheduled (immediate + daily)');
   }
 
+  // Re-engagement / win-back emails, when enabled — daily; the module only emails
+  // a dormant researcher once per spell and only when there's activity or a
+  // recommendation to show.
+  if (process.env.REENGAGEMENT_EMAILS_ENABLED === 'true') {
+    await reengagementQueue.add('reengage', {}).catch(() => {});
+    await reengagementQueue
+      .add('reengage', {}, { repeat: { every: 24 * 60 * 60 * 1000 }, jobId: 'reengagement-daily' })
+      .catch((err) => logger.warn({ err }, 'Could not schedule re-engagement emails'));
+    logger.info('Re-engagement emails scheduled (immediate + daily)');
+  }
+
   // Opportunity match notifications: run once now (repeatable jobs don't fire
   // immediately), then daily so new listings reach matched researchers promptly.
   await opportunityMatchQueue.add('match', {}).catch(() => {});
@@ -422,6 +455,7 @@ async function shutdown(signal: string): Promise<void> {
   await newsletterWorker.close();
   await onboardingWorker.close();
   await milestonesWorker.close();
+  await reengagementWorker.close();
   await opportunityMatchWorker.close();
   await aiSummariesWorker.close();
   await citationWorker.close();
@@ -433,6 +467,7 @@ async function shutdown(signal: string): Promise<void> {
   await newsletterQueue.close();
   await onboardingQueue.close();
   await milestonesQueue.close();
+  await reengagementQueue.close();
   await opportunityMatchQueue.close();
   await aiSummariesQueue.close();
   await citationQueue.close();

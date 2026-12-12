@@ -38,6 +38,17 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Cur
     prisma.researcher.findUnique({ where: { userId: validated.user.id } }),
   ]);
 
+  // Stamp "last seen" for re-engagement, throttled to at most once/hour per
+  // researcher. Fire-and-forget so it never adds latency to the request.
+  if (researcher) {
+    const last = researcher.lastSeenAt?.getTime() ?? 0;
+    if (Date.now() - last > 60 * 60 * 1000) {
+      void prisma.researcher
+        .update({ where: { id: researcher.id }, data: { lastSeenAt: new Date() } })
+        .catch(() => {});
+    }
+  }
+
   return {
     id: validated.user.id,
     email: validated.user.email,

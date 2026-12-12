@@ -427,6 +427,12 @@ model Researcher {
   emailOnboarding Boolean @default(true) @map("email_onboarding")
   emailNewsletter Boolean @default(true) @map("email_newsletter")
 
+  // Activity signal for re-engagement: stamped (throttled) on each authenticated
+  // request; reengagementEmailAt records the last win-back so we don't repeat one
+  // within a single dormancy spell.
+  lastSeenAt          DateTime? @map("last_seen_at")
+  reengagementEmailAt DateTime? @map("reengagement_email_at")
+
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")

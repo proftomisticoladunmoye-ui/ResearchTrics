@@ -29,6 +29,9 @@ export default async function DashboardPage() {
     : [];
   const remainingSteps = onboarding.filter((s) => !s.done);
   const completedCount = onboarding.length - remainingSteps.length;
+  const strengthPct = onboarding.length ? Math.round((completedCount / onboarding.length) * 100) : 0;
+  const strengthLabel =
+    strengthPct >= 100 ? 'Complete' : strengthPct >= 67 ? 'Strong' : strengthPct >= 34 ? 'Good' : 'Getting started';
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12">
@@ -105,11 +108,35 @@ export default async function DashboardPage() {
               {remainingSteps.length === 0 ? 'Your profile is all set' : 'Next steps'}
             </h2>
             {onboarding.length > 0 ? (
-              <span className="text-xs text-rt-muted">
-                {completedCount} of {onboarding.length} complete
+              <span className="text-xs font-medium text-rt-muted">
+                Profile strength: <span className="text-rt-text">{strengthLabel}</span> · {strengthPct}%
               </span>
             ) : null}
           </div>
+
+          {onboarding.length > 0 ? (
+            <div className="mt-3">
+              <div
+                className="h-2 w-full overflow-hidden rounded-full bg-rt-blue-light"
+                role="progressbar"
+                aria-valuenow={strengthPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Profile strength"
+              >
+                <div
+                  className={`h-full rounded-full transition-all ${strengthPct >= 100 ? 'bg-rt-gold' : 'bg-rt-blue'}`}
+                  style={{ width: `${strengthPct}%` }}
+                />
+              </div>
+              {remainingSteps.length > 0 ? (
+                <p className="mt-2 text-xs text-rt-muted">
+                  Complete profiles rank higher in search and attract more readers — finish the steps
+                  below to boost your visibility.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {remainingSteps.length === 0 ? (
             <p className="mt-3 text-sm text-rt-muted">

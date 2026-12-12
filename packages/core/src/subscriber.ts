@@ -167,43 +167,62 @@ export function newsletterTemplate(
 }
 
 /**
- * Send the weekly newsletter to every active subscriber. Content is the
- * platform's genuinely most-read Bulletins (real metrics, never fabricated).
- * No-op when there's nothing to feature. Returns counts.
+ * Send the weekly newsletter to EVERY user — footer subscribers AND all
+ * registered, email-verified researchers who haven't opted out — deduped by
+ * address. Content is the platform's genuinely most-read Bulletins (real
+ * metrics, never fabricated). Subscribers get a one-click (token) unsubscribe;
+ * researchers manage it in their profile. No-op when there's nothing to feature.
  */
 export async function sendWeeklyNewsletter(
   appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.researchtrics.com',
   client: PrismaClient = prisma,
-): Promise<{ subscribers: number; sent: number; highlights: number }> {
+): Promise<{ recipients: number; sent: number; highlights: number }> {
+  const base = appUrl.replace(/\/$/, '');
   const bulletins = await mostViewedBulletins(6, client);
   const highlights: NewsletterHighlight[] = bulletins.map((b) => ({
     title: b.title,
-    url: `${appUrl.replace(/\/$/, '')}/research-bulletin/${b.slug}`,
+    url: `${base}/research-bulletin/${b.slug}`,
     meta: b.viewCount > 0 ? `${b.viewCount} reads` : undefined,
   }));
   if (highlights.length === 0) {
     logger.info('Weekly newsletter skipped — no featured content yet');
-    return { subscribers: 0, sent: 0, highlights: 0 };
+    return { recipients: 0, sent: 0, highlights: 0 };
   }
 
-  const subscribers = await client.subscriber.findMany({ where: { status: 'active' }, select: { email: true, unsubscribeToken: true } });
-  // Never send to bounced/complained addresses — protects inbox placement.
-  const suppressed = await suppressedAmong(subscribers.map((s) => s.email), client);
+  const [subs, researchers] = await Promise.all([
+    client.subscriber.findMany({ where: { status: 'active' }, select: { email: true, unsubscribeToken: true } }),
+    client.researcher.findMany({
+      where: { deletedAt: null, userId: { not: null }, emailNewsletter: true, user: { is: { emailVerified: true } } },
+      select: { user: { select: { email: true } } },
+    }),
+  ]);
+
+  // Dedupe by lower-cased address. A subscriber entry (token = one-click unsub)
+  // takes precedence over a researcher entry (profile-managed unsub).
+  type Target = { email: string; token: string | null };
+  const targets = new Map<string, Target>();
+  for (const r of researchers) {
+    const e = r.user?.email;
+    if (e && !targets.has(e.toLowerCase())) targets.set(e.toLowerCase(), { email: e, token: null });
+  }
+  for (const s of subs) targets.set(s.email.toLowerCase(), { email: s.email, token: s.unsubscribeToken });
+
+  const suppressed = await suppressedAmong([...targets.values()].map((t) => t.email), client);
   let sent = 0;
-  for (const s of subscribers) {
-    if (suppressed.has(s.email.toLowerCase())) continue;
+  for (const t of targets.values()) {
+    if (suppressed.has(t.email.toLowerCase())) continue;
+    const unsub = t.token ? unsubscribeUrl(appUrl, t.token) : `${base}/dashboard/profile`;
+    const headers = t.token
+      ? listUnsubHeaders(appUrl, t.token)
+      : { 'List-Unsubscribe': `<${base}/dashboard/profile>` };
     try {
-      await getEmailProvider().send({
-        to: s.email,
-        ...newsletterTemplate(highlights, appUrl, unsubscribeUrl(appUrl, s.unsubscribeToken)),
-        headers: listUnsubHeaders(appUrl, s.unsubscribeToken),
-      });
+      await getEmailProvider().send({ to: t.email, ...newsletterTemplate(highlights, appUrl, unsub), headers });
       sent += 1;
     } catch (err) {
-      logger.warn({ err, to: s.email }, 'Newsletter send failed');
+      logger.warn({ err, to: t.email }, 'Newsletter send failed');
     }
   }
   await client.subscriber.updateMany({ where: { status: 'active' }, data: { lastSentAt: new Date() } });
-  logger.info({ subscribers: subscribers.length, sent, highlights: highlights.length }, 'Weekly newsletter dispatched');
-  return { subscribers: subscribers.length, sent, highlights: highlights.length };
+  logger.info({ recipients: targets.size, sent, highlights: highlights.length }, 'Weekly newsletter dispatched');
+  return { recipients: targets.size, sent, highlights: highlights.length };
 }

@@ -21,6 +21,7 @@ const patchSchema = z.object({
   interests: z.array(z.string().min(1).max(80)).max(30).optional(),
   emailPreferences: z
     .object({
+      emailNewsletter: z.boolean().optional(),
       emailDigest: z.boolean().optional(),
       emailMilestones: z.boolean().optional(),
       emailOnboarding: z.boolean().optional(),

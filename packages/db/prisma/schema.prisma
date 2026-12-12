@@ -425,6 +425,7 @@ model Researcher {
   emailDigest     Boolean @default(true) @map("email_digest")
   emailMilestones Boolean @default(true) @map("email_milestones")
   emailOnboarding Boolean @default(true) @map("email_onboarding")
+  emailNewsletter Boolean @default(true) @map("email_newsletter")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

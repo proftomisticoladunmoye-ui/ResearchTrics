@@ -250,6 +250,7 @@ export async function listResearchers(
 }
 
 export interface EmailPreferences {
+  emailNewsletter: boolean;
   emailDigest: boolean;
   emailMilestones: boolean;
   emailOnboarding: boolean;
@@ -259,9 +260,10 @@ export interface EmailPreferences {
 export async function getEmailPreferences(researcherId: string, client: PrismaClient = prisma): Promise<EmailPreferences> {
   const r = await client.researcher.findUnique({
     where: { id: researcherId },
-    select: { emailDigest: true, emailMilestones: true, emailOnboarding: true },
+    select: { emailNewsletter: true, emailDigest: true, emailMilestones: true, emailOnboarding: true },
   });
   return {
+    emailNewsletter: r?.emailNewsletter ?? true,
     emailDigest: r?.emailDigest ?? true,
     emailMilestones: r?.emailMilestones ?? true,
     emailOnboarding: r?.emailOnboarding ?? true,
@@ -277,6 +279,7 @@ export async function updateEmailPreferences(
   await client.researcher.update({
     where: { id: researcherId },
     data: {
+      ...(prefs.emailNewsletter !== undefined ? { emailNewsletter: prefs.emailNewsletter } : {}),
       ...(prefs.emailDigest !== undefined ? { emailDigest: prefs.emailDigest } : {}),
       ...(prefs.emailMilestones !== undefined ? { emailMilestones: prefs.emailMilestones } : {}),
       ...(prefs.emailOnboarding !== undefined ? { emailOnboarding: prefs.emailOnboarding } : {}),

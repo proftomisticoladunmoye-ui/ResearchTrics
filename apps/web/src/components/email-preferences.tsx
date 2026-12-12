@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 
-type Prefs = { emailDigest: boolean; emailMilestones: boolean; emailOnboarding: boolean };
+type Prefs = { emailNewsletter: boolean; emailDigest: boolean; emailMilestones: boolean; emailOnboarding: boolean };
 
 const OPTIONS: { key: keyof Prefs; label: string; desc: string }[] = [
+  { key: 'emailNewsletter', label: 'Research Visibility Weekly', desc: 'The weekly newsletter — most-read research across the platform.' },
   { key: 'emailDigest', label: 'Weekly activity digest', desc: 'Reads, downloads, profile views and new citations of your work.' },
   { key: 'emailMilestones', label: 'Milestone alerts', desc: 'When your research reaches a new read or citation milestone.' },
   { key: 'emailOnboarding', label: 'Tips & getting started', desc: 'Short guidance on making your research more visible.' },

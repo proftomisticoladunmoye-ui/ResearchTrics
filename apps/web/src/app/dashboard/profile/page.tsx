@@ -149,6 +149,7 @@ export default async function DashboardProfilePage({
       <Card className="mt-6 p-6">
         <EmailPreferences
           initial={{
+            emailNewsletter: researcher.emailNewsletter,
             emailDigest: researcher.emailDigest,
             emailMilestones: researcher.emailMilestones,
             emailOnboarding: researcher.emailOnboarding,

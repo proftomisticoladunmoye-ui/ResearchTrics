@@ -17,6 +17,7 @@ const ADMIN_NAV = [
   { href: '/admin/quality', label: 'Quality' },
   { href: '/admin/scholar', label: 'Scholar Check' },
   { href: '/admin/researchers', label: 'Researchers' },
+  { href: '/admin/plans', label: 'Plans' },
   { href: '/admin/publications', label: 'Publications' },
   { href: '/admin/research-bulletin', label: 'Research Bulletin' },
   { href: '/admin/blog', label: 'Blog' },

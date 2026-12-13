@@ -19,6 +19,8 @@ export interface Entitlements {
   deepAnalytics: boolean;
   /** Downloadable impact/visibility reports. */
   reports: boolean;
+  /** Programmatic API calls allowed per calendar month (per key). */
+  apiMonthlyLimit: number;
 }
 
 const FREE: Entitlements = {
@@ -27,6 +29,7 @@ const FREE: Entitlements = {
   webBrowsing: false,
   deepAnalytics: false,
   reports: false,
+  apiMonthlyLimit: 1000,
 };
 
 const PREMIUM: Entitlements = {
@@ -35,6 +38,7 @@ const PREMIUM: Entitlements = {
   webBrowsing: true,
   deepAnalytics: true,
   reports: true,
+  apiMonthlyLimit: 50000,
 };
 
 /** Entitlements for a plan. Admins always get premium-level access. */

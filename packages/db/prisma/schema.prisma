@@ -1808,6 +1808,35 @@ model AssistantUsage {
   @@map("assistant_usage")
 }
 
+/// API key for programmatic access (§premium API). The raw key is shown once at
+/// creation; only its SHA-256 hash is stored. Access and monthly call limits are
+/// governed by the owner's plan entitlements. Follows the AssistantUsage pattern
+/// (researcherId without an FK relation).
+model ApiKey {
+  id           String    @id @default(uuid())
+  researcherId String    @map("researcher_id")
+  name         String
+  prefix       String // display-only, e.g. "rtk_live_ab12cd"
+  keyHash      String    @unique @map("key_hash")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastUsedAt   DateTime? @map("last_used_at")
+  revokedAt    DateTime? @map("revoked_at")
+
+  @@index([researcherId])
+  @@map("api_keys")
+}
+
+/// Per-key monthly call meter (mirrors AssistantUsage).
+model ApiKeyUsage {
+  id       String @id @default(uuid())
+  apiKeyId String @map("api_key_id")
+  period   String // "YYYY-MM"
+  count    Int    @default(0)
+
+  @@unique([apiKeyId, period])
+  @@map("api_key_usage")
+}
+
 /// Email subscriber for the retention engine (§41): visitors and users who opt
 /// in to weekly research-visibility updates. Single opt-in; every email carries
 /// a one-click unsubscribe token. Never populated from scraped/discovered data.

@@ -50,6 +50,10 @@ export const notFound = (m = 'Not found') => new AppError('NOT_FOUND', m);
 export const conflict = (m: string) => new AppError('CONFLICT', m);
 export const validationError = (m: string, details?: unknown) =>
   new AppError('VALIDATION', m, { details });
+export const rateLimited = (m = 'Rate limit exceeded', retryAfterSeconds?: number) =>
+  new AppError('RATE_LIMITED', m, {
+    details: retryAfterSeconds !== undefined ? { retryAfterSeconds } : undefined,
+  });
 
 /** Convert any thrown value into a client-safe problem object. */
 export function toProblem(err: unknown): {

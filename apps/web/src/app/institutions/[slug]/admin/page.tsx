@@ -43,9 +43,17 @@ export default async function InstitutionAdminPage({
           <p className="text-sm text-rt-muted">Institution admin</p>
           <h1 className="text-2xl font-semibold text-rt-text">{overview.institution.name}</h1>
         </div>
-        <Link href={`/institutions/${inst.slug}`} className="text-sm text-rt-blue hover:underline">
-          View public page →
-        </Link>
+        <div className="flex items-center gap-4">
+          <a
+            href={`/api/v1/institutions/${inst.id}/export`}
+            className="text-sm font-medium text-rt-blue hover:underline"
+          >
+            Export CSV ↓
+          </a>
+          <Link href={`/institutions/${inst.slug}`} className="text-sm text-rt-blue hover:underline">
+            View public page →
+          </Link>
+        </div>
       </div>
       <p className="mt-1 text-sm text-rt-muted">
         Every figure below is a live aggregate over your affiliated researchers&rsquo; verified

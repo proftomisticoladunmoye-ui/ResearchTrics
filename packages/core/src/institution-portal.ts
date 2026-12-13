@@ -264,6 +264,58 @@ export async function listInstitutionMembers(
   }));
 }
 
+/** RFC 4180 cell escaping. */
+function csvCell(v: string | number | boolean): string {
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export interface InstitutionReportInput {
+  overview: InstitutionOverview;
+  members: InstitutionMember[];
+  appUrl: string;
+  generatedAt?: Date;
+}
+
+/**
+ * Build a downloadable CSV report for an institution: a metadata/summary block
+ * followed by one row per affiliated researcher. Pure (testable) — the route
+ * fetches the data and streams the string. All figures are the same live
+ * aggregates the institution admin dashboard shows (never fabricated).
+ */
+export function institutionReportCsv(input: InstitutionReportInput): string {
+  const { overview, members, appUrl } = input;
+  const base = appUrl.replace(/\/$/, '');
+  const generated = (input.generatedAt ?? new Date()).toISOString().slice(0, 10);
+  const row = (cells: Array<string | number | boolean>) => cells.map(csvCell).join(',');
+
+  const lines: string[] = [
+    row(['ResearchTrics institution report']),
+    row(['Institution', overview.institution.name]),
+    row(['Country', overview.institution.country ?? '']),
+    row(['Generated', generated]),
+    row(['Researchers', overview.researcherCount]),
+    row(['Publications', overview.publicationCount]),
+    row(['Citations (total)', overview.citationTotal]),
+    row(['Open access', overview.openAccessCount]),
+    row(['Verified affiliations', overview.verifiedAffiliationCount]),
+    '',
+    row(['Name', 'Academic rank', 'Role', 'Primary', 'Verified', 'Publications', 'Profile URL']),
+    ...members.map((m) =>
+      row([
+        m.displayName,
+        m.academicRank ?? '',
+        m.role,
+        m.isPrimary ? 'yes' : 'no',
+        m.verified ? 'yes' : 'no',
+        m.publicationCount,
+        `${base}/researchers/${m.slug}`,
+      ]),
+    ),
+  ];
+  return lines.join('\r\n') + '\r\n';
+}
+
 /** Affiliations awaiting institutional confirmation (the admin's verification queue). */
 export async function listPendingAffiliations(
   institutionId: string,

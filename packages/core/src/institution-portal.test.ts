@@ -3,7 +3,9 @@ import {
   summarizeScores,
   canManageInstitution,
   administeredInstitutionIds,
+  institutionReportCsv,
 } from './institution-portal';
+import type { InstitutionOverview, InstitutionMember } from './institution-portal';
 import type { Actor } from './rbac';
 
 describe('summarizeScores', () => {
@@ -70,5 +72,55 @@ describe('institution management authorization (tenant isolation, Spec §49)', (
       ],
     };
     expect(administeredInstitutionIds(multi)).toEqual(['inst-A']);
+  });
+});
+
+describe('institutionReportCsv', () => {
+  const overview: InstitutionOverview = {
+    institution: { id: 'i1', name: 'Uni of X, "Test"', slug: 'uni-x', country: 'UG' },
+    researcherCount: 2,
+    verifiedAffiliationCount: 1,
+    pendingAffiliationCount: 0,
+    departmentCount: 1,
+    publicationCount: 5,
+    citationTotal: 42,
+    openAccessCount: 3,
+    outputs: { projects: 0, datasets: 0, instruments: 0, software: 0 },
+    rvm: { count: 0, average: null, median: null, coverage: 0 },
+    topResearchers: [],
+  };
+  const members: InstitutionMember[] = [
+    {
+      affiliationId: 'a1',
+      researcherId: 'r1',
+      displayName: 'Dr Ada, PhD',
+      slug: 'ada',
+      academicRank: 'Professor',
+      role: 'member',
+      isPrimary: true,
+      verified: true,
+      publicationCount: 5,
+    },
+  ];
+
+  it('includes a summary block with real aggregates', () => {
+    const csv = institutionReportCsv({ overview, members, appUrl: 'https://x' });
+    expect(csv).toContain('ResearchTrics institution report');
+    expect(csv).toContain('Citations (total),42');
+    expect(csv).toContain('Open access,3');
+  });
+
+  it('escapes commas and quotes per RFC 4180 and uses CRLF', () => {
+    const csv = institutionReportCsv({ overview, members, appUrl: 'https://x' });
+    expect(csv).toContain('"Uni of X, ""Test"""');
+    expect(csv).toContain('"Dr Ada, PhD"');
+    expect(csv).toContain('\r\n');
+  });
+
+  it('emits a researcher table row with the absolute profile URL', () => {
+    const csv = institutionReportCsv({ overview, members, appUrl: 'https://x/' });
+    expect(csv).toContain('Name,Academic rank,Role,Primary,Verified,Publications,Profile URL');
+    expect(csv).toContain('https://x/researchers/ada');
+    expect(csv).toContain('Professor,member,yes,yes,5');
   });
 });

@@ -65,6 +65,7 @@ export * from './email-digest';
 export * from './recommendations';
 export * from './reengagement';
 export * from './featured';
+export * from './affiliate';
 // Re-export the federation toolkit (provider interface, adapters, health).
 export * from '@researchtrics/federation';
 // Re-export the discovery toolkit (provider interface, identity report, tokens).

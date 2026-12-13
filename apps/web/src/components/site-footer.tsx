@@ -28,6 +28,7 @@ const COLUMNS: { heading: string; links: { href: string; label: string }[] }[] =
       { href: '/pricing', label: 'Pricing' },
       { href: '/support', label: 'Support us' },
       { href: '/blog', label: 'Blog' },
+      { href: '/resources', label: 'Resources' },
       { href: '/docs', label: 'Documentation' },
       { href: '/api', label: 'API' },
     ],

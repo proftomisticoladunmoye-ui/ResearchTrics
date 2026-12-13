@@ -4,6 +4,7 @@ import { listOpportunities, listOpenOpportunityTypes } from '@researchtrics/core
 import type { OpportunityType } from '@researchtrics/db';
 import { Card, Badge } from '@researchtrics/ui';
 import { TYPE_LABELS } from '@/lib/opportunity-labels';
+import { FeaturedStrip } from '@/components/featured-strip';
 
 /** Filter chips shown above the list — jobs surfaced explicitly. */
 const FILTERS: Array<{ type?: OpportunityType; label: string }> = [
@@ -80,6 +81,8 @@ export default async function OpportunitiesPage({
           );
         })}
       </div>
+
+      <FeaturedStrip surface="opportunities" />
 
       {items.length === 0 ? (
         <Card className="mt-6 p-6">

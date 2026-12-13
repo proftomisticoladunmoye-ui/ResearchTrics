@@ -8,6 +8,7 @@ import {
 } from '@researchtrics/search';
 import { Card, Input, Button, Badge, Avatar } from '@researchtrics/ui';
 import { DiscoverSidebar } from '@/components/discover-sidebar';
+import { FeaturedStrip } from '@/components/featured-strip';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
 
@@ -132,6 +133,8 @@ export default async function DiscoverPage({
           </Link>
         ))}
       </div>
+
+      <FeaturedStrip surface="discover" />
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_264px]">
         <section>

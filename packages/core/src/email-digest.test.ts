@@ -5,6 +5,7 @@ import { ResendEmailProvider, emailProviderFromEnv, ConsoleEmailProvider } from 
 const digest: EngagementDigest = {
   researcherId: 'r1',
   displayName: 'Dr Ada',
+  slug: 'dr-ada',
   email: 'ada@example.org',
   sinceDays: 7,
   total: 13,
@@ -15,6 +16,22 @@ const digest: EngagementDigest = {
   profileViews: 0,
   countries: ['Germany', 'Nigeria'],
   topPublications: [{ title: 'On Engines', slug: 'on-engines-1', count: 9 }],
+  opportunities: [],
+  recommendations: [],
+  standing: { publications: 3, citations: 12, profileViews: 40, topRead: [{ title: 'On Engines', slug: 'on-engines-1', views: 120 }] },
+};
+
+/** A week with no new activity — the digest must still carry all-time standing. */
+const quietDigest: EngagementDigest = {
+  ...digest,
+  total: 0,
+  reads: 0,
+  downloads: 0,
+  recommends: 1 - 1, // 0
+  citations: 0,
+  profileViews: 0,
+  countries: [],
+  topPublications: [],
   opportunities: [],
   recommendations: [],
 };
@@ -99,6 +116,18 @@ describe('engagementDigestTemplate', () => {
     );
     expect(t.subject).toContain('2 new opportunities match');
     expect(t.subject).not.toContain('reader');
+  });
+
+  it('sends a quiet-week summary with all-time standing instead of nothing', () => {
+    const t = engagementDigestTemplate(quietDigest, 'https://www.researchtrics.com');
+    expect(t.subject).toBe('Your weekly research visibility summary');
+    expect(t.text).toContain('where your work stands');
+    expect(t.text).toContain('3 publications');
+    expect(t.text).toContain('12 citations total');
+    expect(t.text).toContain('Your most-read work');
+    expect(t.text).toContain('On Engines — 120 reads');
+    expect(t.text).toContain('/researchers/dr-ada'); // share-your-profile tip
+    expect(t.html).toContain('Share your profile');
   });
 
   it('surfaces profile views and new citations', () => {

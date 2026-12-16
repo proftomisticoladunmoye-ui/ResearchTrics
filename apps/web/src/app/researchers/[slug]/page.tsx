@@ -102,17 +102,24 @@ export default async function ResearcherProfilePage({
     );
   }
 
-  // Record a profile view (not for the owner viewing their own page; bots filtered).
-  if (!isOwner) await track('profile_view', 'researcher', r.id);
+  // Record a profile view (not for the owner; bots filtered inside track()). Run
+  // it CONCURRENTLY with the data fetches rather than before them, so it never
+  // adds latency to the page a visitor (or Googlebot) is waiting for.
+  const viewPromise = isOwner
+    ? Promise.resolve()
+    : track('profile_view', 'researcher', r.id).catch(() => {});
   const [analytics, publications, followState] = await Promise.all([
     getResearcherAnalytics(r.id),
     listResearcherPublications(r.id, { take: 100 }),
     getFollowState(r.id, viewer?.researcher?.id ?? null),
   ]);
+  await viewPromise;
 
   const orcid = r.orcidConnection?.orcid ?? r.identifiers.find((i) => i.scheme === 'orcid')?.value;
   const primaryAffiliation = r.affiliations.find((a) => a.isPrimary) ?? r.affiliations[0];
   const profileUrl = `${appUrl}/researchers/${r.slug}`;
+  const host = new URL(appUrl).host.replace(/^www\./, '');
+  const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${r.displayName}`)}`;
 
   // Link the person entity out to every canonical scholarly identity we hold
   // (ORCID, Scopus, Web of Science, OpenAlex, Google Scholar, personal site) so
@@ -175,6 +182,36 @@ export default async function ResearcherProfilePage({
     ],
   };
 
+  // The body of work as ScholarlyArticle items — this is what lets Google (and
+  // Google Scholar) understand the researcher's output as individual, citable
+  // works linked back to this profile, the way ResearchGate/Academia expose it.
+  const authorRef = {
+    '@type': 'Person',
+    name: r.displayName,
+    url: profileUrl,
+    ...(orcid ? { sameAs: `https://orcid.org/${orcid}` } : {}),
+  };
+  const worksJsonLd = publications.length
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: `Publications by ${r.displayName}`,
+        itemListElement: publications.slice(0, 50).map((p, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          item: {
+            '@type': 'ScholarlyArticle',
+            name: p.title,
+            url: `${appUrl}/publications/${p.slug}`,
+            author: authorRef,
+            ...(p.year ? { datePublished: String(p.year) } : {}),
+            ...(p.venue ? { isPartOf: { '@type': 'Periodical', name: p.venue } } : {}),
+            ...(p.doi ? { sameAs: `https://doi.org/${p.doi}` } : {}),
+          },
+        })),
+      }
+    : null;
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-12">
       <script
@@ -185,6 +222,12 @@ export default async function ResearcherProfilePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
+      {worksJsonLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(worksJsonLd) }}
+        />
+      ) : null}
 
       {/* Unclaimed profile — discovered from public scholarly metadata (§4, §68) */}
       {!r.userId && ['discovered', 'unclaimed', 'claim_pending'].includes(r.profileStatus) ? (
@@ -286,6 +329,36 @@ export default async function ResearcherProfilePage({
             <Link href="/dashboard/report">Impact report</Link>
           </Button>
         </div>
+      ) : null}
+
+      {/* Owner-only visibility proof — what we do for discoverability, and a way
+          to verify it on Google directly. */}
+      {isOwner ? (
+        <Card className="mt-4 border-rt-blue/30 bg-rt-blue-light/20 p-5">
+          <h2 className="text-base font-semibold text-rt-text">Your visibility</h2>
+          <p className="mt-1 text-sm text-rt-muted">
+            This profile is built for discovery — submitted to Google in our sitemap, marked up with
+            schema.org structured data (your profile <em>and</em> each publication as a citable work),
+            and linked to your ORCID / Scholar identities so search engines connect your work to you.
+            New or updated pages can take a few weeks to appear in results.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <a
+              href={googleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-medium text-rt-blue hover:underline"
+            >
+              See your Google results →
+            </a>
+            <Link href="/dashboard/analytics" className="text-sm text-rt-blue hover:underline">
+              Reader analytics →
+            </Link>
+            <Link href="/dashboard/rvm" className="text-sm text-rt-blue hover:underline">
+              Visibility score →
+            </Link>
+          </div>
+        </Card>
       ) : null}
 
       {/* Research snapshot (Spec §8) — counts arrive with later phases. */}

@@ -2,18 +2,24 @@ import { prisma, type PrismaClient } from '@researchtrics/db';
 import { getEmailProvider, type EmailMessage } from './email';
 import { isEmailSuppressed } from './email-events';
 import { recommendedPublications, type RecommendedPublication } from './recommendations';
+import { getResearcherAnalytics } from './analytics';
 import { logger } from './logger';
 
 /**
  * Weekly engagement digest (§41): a batched email of how a researcher's work was
  * engaged with — "read 12× incl. from Nigeria and Germany." Only sent to
- * registered, email-VERIFIED users (never to discovered/unclaimed profiles), and
- * only when there's activity. Country-level only; no reader identities.
+ * registered, email-VERIFIED users (never to discovered/unclaimed profiles).
+ *
+ * It goes out WEEKLY to every opted-in researcher who has published work — not
+ * only in weeks with activity. On a quiet week it still carries value: all-time
+ * standing (most-read work, total citations, profile views) plus recommendations
+ * and matched opportunities. Country-level only; no reader identities.
  */
 
 export interface EngagementDigest {
   researcherId: string;
   displayName: string;
+  slug: string;
   email: string;
   sinceDays: number;
   total: number;
@@ -26,6 +32,13 @@ export interface EngagementDigest {
   topPublications: Array<{ title: string; slug: string; count: number }>;
   opportunities: Array<{ title: string; slug: string; type: string }>;
   recommendations: RecommendedPublication[];
+  /** All-time standing, so quiet weeks still give the researcher something. */
+  standing: {
+    publications: number;
+    citations: number;
+    profileViews: number;
+    topRead: Array<{ title: string; slug: string; views: number }>;
+  };
 }
 
 function escapeHtml(s: string): string {
@@ -40,13 +53,13 @@ export async function buildEngagementDigest(
 ): Promise<EngagementDigest | null> {
   const researcher = await client.researcher.findUnique({
     where: { id: researcherId },
-    select: { displayName: true, emailDigest: true, user: { select: { email: true, emailVerified: true } } },
+    select: { displayName: true, slug: true, emailDigest: true, user: { select: { email: true, emailVerified: true } } },
   });
   if (!researcher?.user?.emailVerified) return null; // only verified, registered users
   if (!researcher.emailDigest) return null; // opted out of the activity digest
 
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const [notifs, profileViews, recommendations] = await Promise.all([
+  const [notifs, profileViews, recommendations, analytics] = await Promise.all([
     client.notification.findMany({
       where: { recipientId: researcherId, createdAt: { gte: since } },
       include: {
@@ -61,8 +74,19 @@ export async function buildEngagementDigest(
     }),
     // "Recommended for you" — matched to the researcher's interests (may be empty).
     recommendedPublications(researcherId, 4, client),
+    // All-time standing (10-year window ≈ all-time) for the quiet-week summary.
+    getResearcherAnalytics(researcherId, 3650, client),
   ]);
-  if (notifs.length === 0 && profileViews === 0) return null;
+  const standing = {
+    publications: analytics.publicationCount,
+    citations: analytics.citationTotal,
+    profileViews: analytics.profileViews,
+    topRead: analytics.topPublications.slice(0, 3),
+  };
+  // Send whenever there's activity this week OR the researcher has published work
+  // to report on. Skip only the truly-empty case (a new user with no publications
+  // and nothing happening) so we never email a blank summary.
+  if (notifs.length === 0 && profileViews === 0 && standing.publications === 0) return null;
 
   const count = (t: string) => notifs.filter((n) => n.type === t).length;
   const countries = Array.from(
@@ -90,7 +114,9 @@ export async function buildEngagementDigest(
   return {
     researcherId,
     displayName: researcher.displayName,
+    slug: researcher.slug,
     email: researcher.user.email,
+    standing,
     sinceDays,
     total: notifs.length,
     reads: count('publication_read'),
@@ -127,7 +153,9 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
         ? `Your research reached ${plural(engagement, 'reader')} this week`
         : d.profileViews > 0
           ? `${plural(d.profileViews, 'researcher')} viewed your profile this week`
-          : `${oppCount} new ${oppCount === 1 ? 'opportunity' : 'opportunities'} match your work`;
+          : oppCount > 0
+            ? `${oppCount} new ${oppCount === 1 ? 'opportunity' : 'opportunities'} match your work`
+            : 'Your weekly research visibility summary';
 
   const oppLabel = (t: string) => t.replace(/_/g, ' ');
   const pubText = d.topPublications.map((p) => `• ${p.title} — ${p.count}`).join('\n');
@@ -136,10 +164,22 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
     `${r.title}${r.firstAuthor ? ` — ${r.firstAuthor}` : ''}${r.year ? ` (${r.year})` : ''}`;
   const recText = d.recommendations.map((r) => `• ${recLine(r)}`).join('\n');
 
+  const standingList = d.standing.topRead.length
+    ? `Your most-read work:\n${d.standing.topRead
+        .map((p) => `• ${p.title} — ${plural(p.views, 'read')}`)
+        .join('\n')}\n\n`
+    : '';
+  const quietText =
+    `No new reads, citations or profile views in the last ${d.sinceDays} days — here's where your work stands:\n` +
+    `• ${plural(d.standing.publications, 'publication')}\n` +
+    `• ${plural(d.standing.citations, 'citation')} total\n` +
+    `• ${plural(d.standing.profileViews, 'profile view')} all time\n\n` +
+    standingList +
+    `Tip: share your profile to reach more readers — ${appUrl}/researchers/${d.slug}\n\n`;
   const engagementBlock =
     activity > 0
       ? `In the last ${d.sinceDays} days your work saw ${summary}${where}.\n\n${pubText ? `${pubText}\n\n` : ''}`
-      : '';
+      : quietText;
   const oppBlock = d.opportunities.length
     ? `New opportunities matched to your interests:\n${oppText}\n\nBrowse all: ${appUrl}/opportunities\n\n`
     : '';
@@ -158,11 +198,23 @@ export function engagementDigestTemplate(d: EngagementDigest, appUrl: string): O
   const oppHtml = d.opportunities
     .map((o) => `<li>${escapeHtml(o.title)} <span style="color:#888">(${escapeHtml(oppLabel(o.type))})</span></li>`)
     .join('');
+  const standingHtmlList = d.standing.topRead.length
+    ? `<p><strong>Your most-read work:</strong></p><ul>${d.standing.topRead
+        .map((p) => `<li>${escapeHtml(p.title)} — ${plural(p.views, 'read')}</li>`)
+        .join('')}</ul>`
+    : '';
+  const quietHtml =
+    `<p>No new reads, citations or profile views in the last ${d.sinceDays} days — here's where your work stands:</p>` +
+    `<ul><li>${plural(d.standing.publications, 'publication')}</li>` +
+    `<li>${plural(d.standing.citations, 'citation')} total</li>` +
+    `<li>${plural(d.standing.profileViews, 'profile view')} all time</li></ul>` +
+    standingHtmlList +
+    `<p><a href="${appUrl}/researchers/${escapeHtml(d.slug)}">Share your profile</a> to reach more readers.</p>`;
   const engagementHtml =
     activity > 0
       ? `<p>In the last ${d.sinceDays} days your work saw <strong>${escapeHtml(summary)}</strong>${escapeHtml(where)}.</p>` +
         (pubHtml ? `<ul>${pubHtml}</ul>` : '')
-      : '';
+      : quietHtml;
   const oppHtmlBlock = d.opportunities.length
     ? `<p><strong>New opportunities</strong> matched to your interests:</p><ul>${oppHtml}</ul>` +
       `<p><a href="${appUrl}/opportunities">Browse all opportunities</a></p>`
@@ -197,7 +249,7 @@ export async function sendEngagementDigests(
   client: PrismaClient = prisma,
 ): Promise<{ candidates: number; sent: number }> {
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const [notifRecipients, viewedProfiles] = await Promise.all([
+  const [notifRecipients, viewedProfiles, publishedAudience] = await Promise.all([
     client.notification.findMany({ where: { createdAt: { gte: since } }, distinct: ['recipientId'], select: { recipientId: true } }),
     // Researchers whose profile was viewed this week also deserve a digest, even
     // with no notifications — their id is the analytics entityId.
@@ -206,10 +258,23 @@ export async function sendEngagementDigests(
       distinct: ['entityId'],
       select: { entityId: true },
     }),
+    // Every verified, opted-in researcher with published work gets the weekly
+    // summary even on a quiet week — consistent cadence is what makes users feel
+    // seen. buildEngagementDigest fills quiet weeks with their all-time standing.
+    client.researcher.findMany({
+      where: {
+        deletedAt: null,
+        emailDigest: true,
+        user: { is: { emailVerified: true } },
+        authorships: { some: { publication: { deletedAt: null } } },
+      },
+      select: { id: true },
+    }),
   ]);
   const recipientIds = new Set<string>([
     ...notifRecipients.map((r) => r.recipientId),
     ...viewedProfiles.map((v) => v.entityId),
+    ...publishedAudience.map((r) => r.id),
   ]);
 
   let sent = 0;

@@ -357,6 +357,9 @@ export default async function ResearcherProfilePage({
             <Link href="/dashboard/rvm" className="text-sm text-rt-blue hover:underline">
               Visibility score →
             </Link>
+            <Link href="/dashboard/share" className="text-sm font-medium text-rt-blue hover:underline">
+              Share kit →
+            </Link>
           </div>
         </Card>
       ) : null}

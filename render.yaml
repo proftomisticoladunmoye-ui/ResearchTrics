@@ -23,15 +23,13 @@ services:
       pnpm install --frozen-lockfile &&
       pnpm --filter @researchtrics/db exec prisma generate &&
       pnpm --filter @researchtrics/web build
-    # Apply migrations at startup so the web code never serves against a schema
-    # that lacks its columns (the preDeploy below needs a PAID instance and is
-    # skipped while billing is unpaid). Uses the POOLED URL because Neon's direct
-    # endpoint can refuse connections (P1001); `migrate deploy` is idempotent.
-    startCommand: >-
-      DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy &&
-      pnpm --filter @researchtrics/web start
-    # Belt-and-suspenders: also runs before each deploy goes live (paid only).
-    # Overridden to the pooled URL for the same P1001 reason.
+    startCommand: pnpm --filter @researchtrics/web start
+    # Migrations run before each deploy goes live (preDeploy needs a PAID
+    # instance). Overridden to the pooled URL because Neon's direct endpoint can
+    # refuse connections (P1001); `migrate deploy` is idempotent. Do NOT move this
+    # into startCommand — the Prisma CLI is a dev-dependency that is not present
+    # in the runtime image, so a startup migrate exits non-zero and the `&&`
+    # prevents the server from ever starting (every request 500s).
     preDeployCommand: DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy
     healthCheckPath: /api/v1/health
     autoDeploy: true
@@ -63,12 +61,11 @@ services:
       pnpm install --frozen-lockfile &&
       pnpm --filter @researchtrics/db exec prisma generate &&
       pnpm --filter @researchtrics/worker build
-    # The worker has no preDeploy, so it applies migrations at startup itself —
-    # this is what keeps Neon's schema ahead of the deployed code (pooled URL to
-    # dodge the Neon direct-endpoint P1001; migrate deploy is idempotent).
-    startCommand: >-
-      DIRECT_URL="$DATABASE_URL" pnpm --filter @researchtrics/db exec prisma migrate deploy &&
-      pnpm --filter @researchtrics/worker start
+    # NOTE: do not run `prisma migrate deploy` here — the Prisma CLI is a
+    # dev-dependency absent from the runtime image, so a startup migrate exits
+    # non-zero and the worker never boots. Migrations are applied by the web
+    # service's preDeployCommand (or manually via the Render shell).
+    startCommand: pnpm --filter @researchtrics/worker start
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
